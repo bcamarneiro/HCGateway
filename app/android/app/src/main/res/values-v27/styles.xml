@@ -1,0 +1,7 @@
+<resources>
+  <!-- API 27 can ask for dark navigation buttons, so the bar can be light. -->
+  <style name="AppTheme" parent="AppThemeBase">
+    <item name="android:navigationBarColor">@color/navigationBarBackground</item>
+    <item name="android:windowLightNavigationBar">true</item>
+  </style>
+</resources>
