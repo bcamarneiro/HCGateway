@@ -24,7 +24,7 @@ import { syncAll, rememberUnreadable, storedSummary, failureReason } from './syn
 import { addEntry, entryFromSummary, failedEntry, lastGoodEntry, recoverHistory, shouldAlert, signedOutEntry, stalledSince } from './syncHistory';
 import { buildChecks, checksDue, runChecks } from './checks';
 import { storedFlag } from './storedFlag';
-import { refreshFailureEndsSession } from './session';
+import { refreshFailureEndsSession, oneAtATime, checkSession } from './session';
 import DateTimePicker, { DateType, useDefaultStyles } from 'react-native-ui-datepicker';
 import { stallAlertCopy } from './ui/copy';
 import HomeScreen from './ui/HomeScreen';
@@ -341,7 +341,7 @@ const askForPermissions = async () => {
 };
 
 // Resolves to 'ok', 'refused', 'offline' or 'none' (no refresh token stored).
-const refreshTokenFunc = async () => {
+const renewToken = async () => {
   let refreshToken = await get('refreshToken');
   if (!refreshToken) return 'none';
   try {
@@ -387,6 +387,27 @@ const refreshTokenFunc = async () => {
     return 'refused';
   }
 }
+
+// One renewal at a time. The server replaces the token on every renewal and
+// stops accepting the previous one at once, so a second renewal next to the
+// first would refuse whatever was sent in between. A call that arrives while
+// one is under way gets that same promise.
+const refreshTokenFunc = oneAtATime(renewToken);
+
+// What the connection checks ask the server with: they wait for a renewal
+// under way, and renew after a refusal only when the refused token is still
+// the current one.
+const checkRequests = checkSession({
+  getToken: () => login,
+  renew: refreshTokenFunc,
+  pendingRenewal: refreshTokenFunc.pending,
+  send: (url, body, token) => axios.post(url, body, {
+    headers: {
+      "Authorization": `Bearer ${token}`
+    },
+    timeout: 15000
+  }),
+});
 
 // The stored token, or a new one from the refresh token when the stored one is gone.
 // Earlier builds deleted the token whenever a refresh failed offline, which left the
@@ -460,14 +481,8 @@ const runAllChecks = async () => {
       recordTypes: RECORD_TYPES,
       summary: lastSyncSummary,
       history: syncHistory,
-      // `login` is read at call time: a refresh in between replaces it.
-      post: (url, body) => axios.post(url, body, {
-        headers: {
-          "Authorization": `Bearer ${login}`
-        },
-        timeout: 15000
-      }),
-      refreshToken: refreshTokenFunc,
+      post: checkRequests.post,
+      refreshToken: checkRequests.refreshToken,
       getSdkStatus: async () => {
         const status = await getSdkStatus();
         if (status === SdkAvailabilityStatus.SDK_AVAILABLE) return 'available';
