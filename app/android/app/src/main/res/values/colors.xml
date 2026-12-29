@@ -5,7 +5,7 @@
     <item>@color/blue</item>
   </integer-array>
   <color name="colorPrimary">#023c69</color>
-  <color name="iconBackground">#ffffff</color>
-  <color name="splashscreen_background">#ffffff</color>
+  <color name="iconBackground">#3B3FD8</color>
+  <color name="splashscreen_background">#3B3FD8</color>
   <color name="colorPrimaryDark">#ffffff</color>
 </resources>
