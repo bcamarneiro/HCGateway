@@ -166,6 +166,7 @@ export default function HomeScreen({
             style={partStyles.rowInput}
             placeholder="https://"
             placeholderTextColor={colors.placeholder}
+            underlineColorAndroid="transparent"
             defaultValue={apiBase}
             autoCapitalize="none"
             autoCorrect={false}
@@ -178,6 +179,7 @@ export default function HomeScreen({
           <TextInput
             accessibilityLabel="Sync every, in hours"
             style={[partStyles.rowInput, styles.hoursInput]}
+            underlineColorAndroid="transparent"
             keyboardType="numeric"
             value={hoursDraft === null ? savedHours : hoursDraft}
             onChangeText={(text) => {

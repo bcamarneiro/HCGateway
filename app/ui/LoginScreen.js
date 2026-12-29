@@ -33,6 +33,7 @@ export default function LoginScreen({
           style={styles.input}
           placeholder="Username"
           placeholderTextColor={colors.placeholder}
+          underlineColorAndroid="transparent"
           autoCapitalize="none"
           autoCorrect={false}
           onChangeText={onChangeUsername}
@@ -42,6 +43,7 @@ export default function LoginScreen({
           style={[styles.input, styles.inputDivider]}
           placeholder="Password"
           placeholderTextColor={colors.placeholder}
+          underlineColorAndroid="transparent"
           secureTextEntry={true}
           onChangeText={onChangePassword}
         />
@@ -50,6 +52,7 @@ export default function LoginScreen({
           style={[styles.input, styles.inputDivider]}
           placeholder="Server"
           placeholderTextColor={colors.placeholder}
+          underlineColorAndroid="transparent"
           defaultValue={apiBase}
           autoCapitalize="none"
           autoCorrect={false}
