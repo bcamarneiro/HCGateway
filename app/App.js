@@ -6,7 +6,8 @@ import {
   requestPermission,
   readRecords,
   insertRecords,
-  deleteRecordsByUuids
+  deleteRecordsByUuids,
+  getGrantedPermissions,
 } from 'react-native-health-connect';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
@@ -16,7 +17,7 @@ import {requestNotifications} from 'react-native-permissions';
 import * as Sentry from '@sentry/react-native';
 import messaging from '@react-native-firebase/messaging';
 import {Notifications} from 'react-native-notifications';
-import { syncAll, rememberUnreadable } from './syncPages';
+import { syncAll, rememberUnreadable, storedSummary } from './syncPages';
 import { storedFlag } from './storedFlag';
 import { refreshFailureEndsSession } from './session';
 import DateTimePicker, { DateType, useDefaultStyles } from 'react-native-ui-datepicker';
@@ -106,8 +107,13 @@ let syncRunning = false; // a sync is one long chain of requests now; never run 
 // What the screen shows about syncing. sync() runs outside the component (the
 // foreground task calls it too), so the mounted screen subscribes to changes.
 let syncing = false;
-let progress = { read: 0, sent: 0 };
-let lastSyncSummary = null; // { finishedAt, read, sent, results: [{ recordType, sent, error }] }
+// Every record type the app syncs, in the order it syncs them.
+const RECORD_TYPES = ["ActiveCaloriesBurned", "BasalBodyTemperature", "BloodGlucose", "BloodPressure", "BasalMetabolicRate", "BodyFat", "BodyTemperature", "BoneMass", "CyclingPedalingCadence", "CervicalMucus", "ExerciseSession", "Distance", "ElevationGained", "FloorsClimbed", "HeartRate", "HeartRateVariabilityRmssd", "Height", "Hydration", "LeanBodyMass", "MenstruationFlow", "MenstruationPeriod", "Nutrition", "OvulationTest", "OxygenSaturation", "Power", "RespiratoryRate", "RestingHeartRate", "SleepSession", "Speed", "Steps", "StepsCadence", "TotalCaloriesBurned", "Vo2Max", "Weight", "WheelchairPushes"];
+
+const NO_PROGRESS = { read: 0, sent: 0, recordType: null, typeIndex: 0, typeTotal: 0 };
+let progress = NO_PROGRESS;
+// What storedSummary() in syncPages.js builds: counts, reason words and facts per type.
+let lastSyncSummary = null;
 const syncListeners = new Set();
 const subscribeToSync = (listener) => {
   syncListeners.add(listener);
@@ -161,8 +167,10 @@ get('fullSyncMode')
 get('lastSyncSummary')
 .then(res => {
   // A sync that finished while this was loading has the newer summary.
-  if (res && typeof res === 'object' && !lastSyncSummary) {
-    lastSyncSummary = res;
+  // storedSummary() also brings a summary from the older build into today's shape.
+  const stored = storedSummary(res);
+  if (stored && !lastSyncSummary) {
+    lastSyncSummary = stored;
     notifySync();
   }
 })
@@ -314,17 +322,31 @@ const restoreLogin = async () => {
   return login;
 }
 
-const sync = async (customStartTime, customEndTime) => {
+// The record types Health Connect lets the app read right now, or undefined
+// when it would not say (then every type is tried, as before).
+const readableTypes = async () => {
+  try {
+    const granted = await getGrantedPermissions();
+    return granted.filter(p => p.accessType === 'read').map(p => p.recordType);
+  } catch (err) {
+    console.log(`Could not list the granted permissions: ${err.message}`);
+    return undefined;
+  }
+};
+
+// `trigger` says who started it: 'scheduled' (the foreground task), 'manual'
+// (the button) or 'range' (the button with a date range applied).
+const sync = async ({ trigger = 'scheduled', customStartTime, customEndTime } = {}) => {
   if (syncRunning) {
     console.log("Sync already running, skipping this one.");
     return;
   }
   syncRunning = true;
   syncing = true;
-  progress = { read: 0, sent: 0 };
+  progress = NO_PROGRESS;
   notifySync();
   try {
-    await runSync(customStartTime, customEndTime);
+    await runSync({ trigger, customStartTime, customEndTime, startedAt: Date.now() });
   }
   finally {
     syncRunning = false;
@@ -333,7 +355,7 @@ const sync = async (customStartTime, customEndTime) => {
   }
 }
 
-const runSync = async (customStartTime, customEndTime) => {
+const runSync = async ({ trigger, customStartTime, customEndTime, startedAt }) => {
   if (!login) await refreshTokenFunc();
   if (!login) {
     console.log("Not logged in, skipping this sync.");
@@ -365,7 +387,7 @@ const runSync = async (customStartTime, customEndTime) => {
     lastSync = currentTime;
   }
 
-  let recordTypes = ["ActiveCaloriesBurned", "BasalBodyTemperature", "BloodGlucose", "BloodPressure", "BasalMetabolicRate", "BodyFat", "BodyTemperature", "BoneMass", "CyclingPedalingCadence", "CervicalMucus", "ExerciseSession", "Distance", "ElevationGained", "FloorsClimbed", "HeartRate", "HeartRateVariabilityRmssd", "Height", "Hydration", "LeanBodyMass", "MenstruationFlow", "MenstruationPeriod", "Nutrition", "OvulationTest", "OxygenSaturation", "Power", "RespiratoryRate", "RestingHeartRate", "SleepSession", "Speed", "Steps", "StepsCadence", "TotalCaloriesBurned", "Vo2Max", "Weight", "WheelchairPushes"]; 
+  const recordTypes = RECORD_TYPES;
   
   // The time range must stay identical across the pages of one type, so the
   // end of the window is fixed here, once, for the whole sync.
@@ -380,8 +402,12 @@ const runSync = async (customStartTime, customEndTime) => {
   // not paid for again in failed read calls (Health Connect has a read quota).
   const knownUnreadable = await get('unreadableRecords');
 
+  // A type the app may not read is left alone instead of failing its read.
+  const allowedTypes = await readableTypes();
+
   const summary = await syncAll({
     recordTypes,
+    allowedTypes,
     timeRangeFilter,
     knownUnreadable,
     readRecords,
@@ -393,8 +419,12 @@ const runSync = async (customStartTime, customEndTime) => {
       },
       timeout: 120000
     }),
+    onType: ({ recordType, index, total }) => {
+      progress = { ...progress, recordType, typeIndex: index, typeTotal: total };
+      notifySync();
+    },
     onProgress: ({ read, sent }) => {
-      progress = { read, sent };
+      progress = { ...progress, read, sent };
       notifySync();
       try {
         ReactNativeForegroundService.update({
@@ -416,13 +446,14 @@ const runSync = async (customStartTime, customEndTime) => {
 
   await setObj('unreadableRecords', rememberUnreadable(knownUnreadable, summary.results));
 
-  // Counts only: no record contents and no error messages are kept.
-  lastSyncSummary = {
+  // Counts, reason words and facts only: no record contents and no error messages are kept.
+  lastSyncSummary = storedSummary(summary, {
+    startedAt,
     finishedAt: Date.now(),
-    read: summary.read,
-    sent: summary.sent,
-    results: summary.results.map(r => ({ recordType: r.recordType, sent: r.sent, error: !!r.error })),
-  };
+    trigger,
+    from: Date.parse(timeRangeFilter.startTime),
+    to: Date.parse(timeRangeFilter.endTime),
+  });
   notifySync();
   await setObj('lastSyncSummary', lastSyncSummary);
 
@@ -690,10 +721,14 @@ export default Sentry.wrap(function App() {
 
   const syncNow = () => {
     if (!useCustomDates) {
-      sync();
+      sync({ trigger: 'manual' });
     }
     else if (customStartDate && customEndDate) {
-      sync(formatDateToISOString(customStartDate), formatDateToISOString(customEndDate));
+      sync({
+        trigger: 'range',
+        customStartTime: formatDateToISOString(customStartDate),
+        customEndTime: formatDateToISOString(customEndDate),
+      });
     }
   };
 

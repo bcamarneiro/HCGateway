@@ -252,3 +252,12 @@ test('afterLine: what arrived and how often the app syncs', () => {
   assert.equal(afterLine(undefined, 30 * MINUTE), 'Syncs every 30 minutes.');
   assert.equal(afterLine(null, 0), '');
 });
+
+test('cardState: a type with a reason word makes the card partial, like the old error flag did', () => {
+  const summary = { finishedAt: NOW, read: 5, sent: 3, results: [
+    { recordType: 'Steps', read: 3, sent: 3, reason: null },
+    { recordType: 'Weight', read: 2, sent: 0, reason: 'network' },
+  ] };
+  assert.equal(cardState({ syncing: false, summary, lastSyncMs: NOW }), 'partial');
+  assert.equal(cardCopy({ summary, lastSyncMs: NOW, nowMs: NOW }).subline, '1 record type could not be sent. Last try just now.');
+});

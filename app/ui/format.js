@@ -79,7 +79,8 @@ const topTypes = (results, n) => {
 
 const failedTypes = (summary) => {
   if (!summary || !Array.isArray(summary.results)) return 0;
-  return summary.results.filter((result) => result && result.error).length;
+  // `reason` is today's summary; `error` is what the older build stored.
+  return summary.results.filter((result) => result && (result.reason || result.error)).length;
 };
 
 // Which of the four faces the card shows.

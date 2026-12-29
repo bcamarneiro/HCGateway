@@ -40,6 +40,24 @@ const knownWindows = (list) => (Array.isArray(list) ? list : [])
     && w.endMs > w.startMs && w.endMs - w.startMs <= MAX_KNOWN_WINDOW_MS)
   .sort((a, b) => a.startMs - b.startMs);
 
+// The latest instant a record covers: its end, else its single time, else its
+// start. null when none of them is a usable date.
+const recordInstantMs = (record) => {
+  if (!record) return null;
+  for (const key of ['endTime', 'time', 'startTime']) {
+    if (!record[key]) continue;
+    const ms = Date.parse(record[key]);
+    return Number.isFinite(ms) ? ms : null;
+  }
+  return null;
+};
+
+// The package that wrote a record into Health Connect, or null.
+const originOf = (record) => {
+  const origin = record && record.metadata && record.metadata.dataOrigin;
+  return typeof origin === 'string' && origin ? origin : null;
+};
+
 const startMsOf = (record) => {
   const ms = Date.parse((record && (record.startTime || record.time)) || '');
   return Number.isFinite(ms) ? ms : null;
@@ -77,6 +95,10 @@ const sendWithRetry = async ({ recordType, batch, sendBatch, maxAttempts, retryD
 // record (RECORD_REJECTED) is narrowed, and the windows in `knownUnreadable`
 // (found by earlier syncs, see `rememberUnreadable`) are read around from the
 // start instead of being found again.
+//
+// The result also says what was seen on the way out: `newestMs`, the latest
+// instant among the records read (null when there were none), and `origins`,
+// how many records each writing app contributed. No record content is kept.
 const syncType = async ({
   recordType,
   timeRangeFilter,
@@ -96,7 +118,7 @@ const syncType = async ({
   onReadCall = () => {},
 }) => {
   const size = Math.max(1, Math.min(batchSize, MAX_BATCH_SIZE));
-  const result = { recordType, read: 0, sent: 0, skipped: [], error: null };
+  const result = { recordType, read: 0, sent: 0, skipped: [], error: null, newestMs: null, origins: {} };
   const readFailures = new WeakSet();
   const narrowed = (startMs, endMs) => ({
     filter: { ...timeRangeFilter, startTime: toIso(startMs), endTime: toIso(endMs) },
@@ -144,6 +166,12 @@ const syncType = async ({
           result.read += records.length;
           onRead(records.length);
           if (records.length) reachedMs = startMsOf(records[records.length - 1]) ?? reachedMs;
+          for (const record of records) {
+            const instantMs = recordInstantMs(record);
+            if (instantMs !== null && (result.newestMs === null || instantMs > result.newestMs)) result.newestMs = instantMs;
+            const origin = originOf(record);
+            if (origin) result.origins[origin] = (result.origins[origin] || 0) + 1;
+          }
 
           for (let start = 0; start < records.length; start += size) {
             const batch = records.slice(start, start + size);
@@ -198,13 +226,25 @@ const syncType = async ({
 // `onProgress({ read, sent })` is called with running totals across all types.
 // `knownUnreadable` maps a record type to its remembered windows. The summary
 // also counts the read calls made (`reads`) and how many failed (`failedReads`).
-const syncAll = async ({ recordTypes, onProgress = () => {}, knownUnreadable, ...options }) => {
+//
+// With `allowedTypes` (an array), a type that is not in it is not read at all
+// and comes back marked `notAllowed`. `onType({ recordType, index, total })` is
+// called when a type starts; `index` is its place in `recordTypes`, from 1, so
+// a type that is not allowed leaves a gap instead of renumbering the rest.
+const syncAll = async ({ recordTypes, onProgress = () => {}, onType = () => {}, allowedTypes, knownUnreadable, ...options }) => {
   const totals = { read: 0, sent: 0 };
   const calls = { reads: 0, failedReads: 0 };
   const known = knownUnreadable && typeof knownUnreadable === 'object' ? knownUnreadable : {};
+  const allowed = Array.isArray(allowedTypes) ? new Set(allowedTypes) : null;
   const results = [];
 
-  for (const recordType of recordTypes) {
+  for (let index = 0; index < recordTypes.length; index++) {
+    const recordType = recordTypes[index];
+    if (allowed && !allowed.has(recordType)) {
+      results.push({ recordType, read: 0, sent: 0, skipped: [], error: null, notAllowed: true });
+      continue;
+    }
+    onType({ recordType, index: index + 1, total: recordTypes.length });
     results.push(await syncType({
       ...options,
       recordType,
@@ -216,6 +256,22 @@ const syncAll = async ({ recordTypes, onProgress = () => {}, knownUnreadable, ..
   }
 
   return { ...totals, ...calls, results };
+};
+
+// Why something failed, as one word and nothing else, so it can be stored and
+// shown without keeping the error message: 'network' (the request got no
+// response), 'signin' (HTTP 401 or 403), 'server' (any other HTTP status),
+// 'permission', 'quota', or 'other'.
+const NO_RESPONSE_CODES = ['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT', 'ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EAI_AGAIN'];
+const failureReason = (err) => {
+  const status = err && err.response && err.response.status;
+  if (typeof status === 'number') return status === 401 || status === 403 ? 'signin' : 'server';
+  const message = err && typeof err.message === 'string' ? err.message : String(err || '');
+  // axios sets `request` and no `response` when nothing came back.
+  if ((err && err.request) || (err && NO_RESPONSE_CODES.includes(err.code)) || /network error|timeout of \d+ ?ms/i.test(message)) return 'network';
+  if (/SecurityException|permission/i.test(message)) return 'permission';
+  if (/quota|rate.?limit/i.test(message)) return 'quota';
+  return 'other';
 };
 
 // What to store after a sync: the windows already remembered plus the ones the
@@ -244,4 +300,65 @@ const rememberUnreadable = (stored, results, { nowMs = Date.now(), keepMs = KEEP
   return out;
 };
 
-module.exports = { syncAll, syncType, rememberUnreadable, MAX_BATCH_SIZE, DEFAULT_PAGE_SIZE, MAX_ATTEMPTS };
+const REASONS = ['network', 'signin', 'server', 'permission', 'quota', 'other'];
+const TRIGGERS = ['scheduled', 'manual', 'range'];
+const numberOrNull = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+const countOf = (value) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0);
+
+// One result as it is stored: counts, one reason word and the facts. Accepts
+// a fresh result from `syncType` (`error` is an Error, `skipped` a list), a
+// stored one, and one stored by the older build (only `recordType`, `sent` and
+// `error: true`): there `read` is taken to be `sent`, and the reason 'other'.
+const storedResult = (result) => {
+  const sent = countOf(result.sent);
+  let reason = null;
+  if (REASONS.includes(result.reason)) reason = result.reason;
+  else if (result.error === true) reason = 'other';
+  else if (result.error) reason = failureReason(result.error);
+  const origins = {};
+  if (result.origins && typeof result.origins === 'object' && !Array.isArray(result.origins)) {
+    for (const [name, count] of Object.entries(result.origins)) {
+      if (countOf(count)) origins[name] = countOf(count);
+    }
+  }
+  return {
+    recordType: result.recordType,
+    read: numberOrNull(result.read) === null ? sent : countOf(result.read),
+    sent,
+    skipped: Array.isArray(result.skipped) ? result.skipped.length : countOf(result.skipped),
+    reason,
+    notAllowed: result.notAllowed === true,
+    newestMs: numberOrNull(result.newestMs),
+    origins,
+  };
+};
+
+// What is kept about a sync, from what `syncAll` returned and when it ran.
+// Counts, reason words, app package names and instants only: no record
+// contents and no error messages. `from` and `to` are the window that was
+// read, in milliseconds. Also brings a summary read back from storage into
+// this shape, whichever build wrote it; null when it is not a summary.
+const storedSummary = (summary, run = {}) => {
+  if (!summary || typeof summary !== 'object' || Array.isArray(summary)) return null;
+  const pick = (key) => numberOrNull(run[key] !== undefined ? run[key] : summary[key]);
+  const trigger = run.trigger !== undefined ? run.trigger : summary.trigger;
+  const results = (Array.isArray(summary.results) ? summary.results : [])
+    .filter((result) => result && typeof result.recordType === 'string' && result.recordType)
+    .map(storedResult);
+  const sent = countOf(summary.sent);
+  return {
+    startedAt: pick('startedAt'),
+    finishedAt: pick('finishedAt'),
+    trigger: TRIGGERS.includes(trigger) ? trigger : null,
+    from: pick('from'),
+    to: pick('to'),
+    read: numberOrNull(summary.read) === null ? sent : countOf(summary.read),
+    sent,
+    reads: countOf(summary.reads),
+    failedReads: countOf(summary.failedReads),
+    results,
+  };
+};
+
+module.exports = {
+  storedSummary, REASONS, TRIGGERS, syncAll, syncType, rememberUnreadable, failureReason, recordInstantMs, MAX_BATCH_SIZE, DEFAULT_PAGE_SIZE, MAX_ATTEMPTS };

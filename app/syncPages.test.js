@@ -2,7 +2,7 @@
 // Everything here is fake: no Health Connect, no network.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { syncAll, syncType, rememberUnreadable, MAX_BATCH_SIZE } = require('./syncPages');
+const { syncAll, syncType, rememberUnreadable, failureReason, storedSummary, MAX_BATCH_SIZE } = require('./syncPages');
 
 const RANGE = { operator: 'between', startTime: '2026-12-01T00:00:00.000Z', endTime: '2026-12-29T00:00:00.000Z' };
 const OPEN_RANGE = { operator: 'after', startTime: RANGE.startTime };
@@ -65,7 +65,7 @@ test('three pages (1000, 1000, 437): all 2437 records arrive, in order, without 
   assert.equal(received.Steps.length, 2437);
   assert.deepEqual(received.Steps, expectedIds('Steps', 2437));
   assert.equal(new Set(received.Steps).size, 2437);
-  assert.deepEqual(summary.results, [{ recordType: 'Steps', read: 2437, sent: 2437, skipped: [], error: null }]);
+  assert.deepEqual(summary.results, [{ recordType: 'Steps', read: 2437, sent: 2437, skipped: [], error: null, newestMs: Date.parse(RANGE.endTime), origins: {} }]);
   assert.equal(summary.read, 2437);
   assert.equal(summary.sent, 2437);
 
@@ -124,7 +124,7 @@ test('a send that fails twice and passes on the third attempt loses and duplicat
   assert.equal(requests.length, 12); // 10 batches + 2 failed attempts
   assert.equal(waits.length, 2);
   assert.ok(waits.every((ms) => ms > 0 && ms <= 5000));
-  assert.deepEqual(summary.results, [{ recordType: 'HeartRate', read: 2437, sent: 2437, skipped: [], error: null }]);
+  assert.deepEqual(summary.results, [{ recordType: 'HeartRate', read: 2437, sent: 2437, skipped: [], error: null, newestMs: Date.parse(RANGE.endTime), origins: {} }]);
 });
 
 test('a type whose readRecords throws does not stop the following types', async () => {
@@ -202,7 +202,7 @@ test('an empty type sends nothing, and a repeated page token cannot loop forever
     recordType: 'Vo2Max', timeRangeFilter: RANGE, sendBatch, ...quiet,
     readRecords: async () => ({ records: [], pageToken: null }),
   });
-  assert.deepEqual(empty, { recordType: 'Vo2Max', read: 0, sent: 0, skipped: [], error: null });
+  assert.deepEqual(empty, { recordType: 'Vo2Max', read: 0, sent: 0, skipped: [], error: null, newestMs: null, origins: {} });
   assert.equal(requests.length, 0);
 
   let reads = 0;
@@ -534,4 +534,212 @@ test('rememberUnreadable keeps only the newest windows of a type', () => {
 
   assert.equal(next.Steps.length, 200);
   assert.equal(next.Steps.at(-1).from, new Date(nowMs - 60000).toISOString());
+});
+
+// Facts per record type.
+
+const pageOf = (records) => async () => ({ records, pageToken: null });
+const noSend = async () => {};
+
+test('newestMs is the latest instant among the records: endTime, else time, else startTime', async () => {
+  const records = [
+    { startTime: '2026-12-10T08:00:00.000Z', endTime: '2026-12-10T09:00:00.000Z', metadata: { id: 'a' } },
+    { time: '2026-12-12T07:30:00.000Z', metadata: { id: 'b' } },
+    { startTime: '2026-12-11T10:00:00.000Z', metadata: { id: 'c' } },
+  ];
+  const result = await syncType({ recordType: 'Weight', timeRangeFilter: RANGE, readRecords: pageOf(records), sendBatch: noSend, ...quiet });
+  assert.equal(result.newestMs, Date.parse('2026-12-12T07:30:00.000Z'));
+});
+
+test('newestMs uses the end of a record even when another record starts later', async () => {
+  const records = [
+    { startTime: '2026-12-10T22:00:00.000Z', endTime: '2026-12-11T06:00:00.000Z', metadata: { id: 'a' } },
+    { startTime: '2026-12-11T01:00:00.000Z', endTime: '2026-12-11T02:00:00.000Z', metadata: { id: 'b' } },
+  ];
+  const result = await syncType({ recordType: 'SleepSession', timeRangeFilter: RANGE, readRecords: pageOf(records), sendBatch: noSend, ...quiet });
+  assert.equal(result.newestMs, Date.parse('2026-12-11T06:00:00.000Z'));
+});
+
+test('a type with no records has newestMs null and no origins', async () => {
+  const result = await syncType({ recordType: 'Height', timeRangeFilter: RANGE, readRecords: pageOf([]), sendBatch: noSend, ...quiet });
+  assert.equal(result.newestMs, null);
+  assert.deepEqual(result.origins, {});
+});
+
+test('origins counts records per writing app and leaves out records without one', async () => {
+  const at = { time: '2026-12-12T07:30:00.000Z' };
+  const records = [
+    { ...at, metadata: { id: 'a', dataOrigin: 'org.example.watch' } },
+    { ...at, metadata: { id: 'b', dataOrigin: 'org.example.watch' } },
+    { ...at, metadata: { id: 'c', dataOrigin: 'org.example.scale' } },
+    { ...at, metadata: { id: 'd' } },
+    { ...at, metadata: { id: 'e', dataOrigin: '' } },
+    { ...at },
+  ];
+  const result = await syncType({ recordType: 'Weight', timeRangeFilter: RANGE, readRecords: pageOf(records), sendBatch: noSend, ...quiet });
+  assert.deepEqual(result.origins, { 'org.example.watch': 2, 'org.example.scale': 1 });
+  assert.equal(result.read, 6);
+});
+
+test('facts add up across pages', async () => {
+  const pages = [
+    { records: [{ time: '2026-12-05T00:00:00.000Z', metadata: { id: 'a', dataOrigin: 'org.example.watch' } }], pageToken: 'next' },
+    { records: [{ time: '2026-12-06T00:00:00.000Z', metadata: { id: 'b', dataOrigin: 'org.example.watch' } }], pageToken: null },
+  ];
+  const readRecords = async (type, options) => pages[options.pageToken ? 1 : 0];
+  const result = await syncType({ recordType: 'Weight', timeRangeFilter: RANGE, readRecords, sendBatch: noSend, ...quiet });
+  assert.equal(result.newestMs, Date.parse('2026-12-06T00:00:00.000Z'));
+  assert.deepEqual(result.origins, { 'org.example.watch': 2 });
+});
+
+test('allowedTypes: a type that is not in it is not read and comes back as notAllowed', async () => {
+  const { readRecords, calls } = makeReader({ Steps: [3], Weight: [2], Height: [1] });
+  const { sendBatch, received } = makeSender();
+  const summary = await syncAll({
+    recordTypes: ['Steps', 'Weight', 'Height'], allowedTypes: ['Steps', 'Height'],
+    timeRangeFilter: RANGE, readRecords, sendBatch, ...quiet,
+  });
+  assert.deepEqual(summary.results[1], { recordType: 'Weight', read: 0, sent: 0, skipped: [], error: null, notAllowed: true });
+  assert.deepEqual(calls.map((c) => c.type), ['Steps', 'Height']);
+  assert.equal(received.Weight, undefined);
+  assert.equal(summary.read, 4);
+  assert.equal(summary.reads, 2);
+  assert.equal(summary.results[0].notAllowed, undefined);
+});
+
+test('allowedTypes: an empty list reads nothing, and no list tries every type', async () => {
+  const none = makeReader({ Steps: [3], Weight: [2] });
+  const blocked = await syncAll({ recordTypes: ['Steps', 'Weight'], allowedTypes: [], timeRangeFilter: RANGE, readRecords: none.readRecords, sendBatch: noSend, ...quiet });
+  assert.equal(none.calls.length, 0);
+  assert.deepEqual(blocked.results.map((r) => r.notAllowed), [true, true]);
+
+  const all = makeReader({ Steps: [3], Weight: [2] });
+  const open = await syncAll({ recordTypes: ['Steps', 'Weight'], timeRangeFilter: RANGE, readRecords: all.readRecords, sendBatch: noSend, ...quiet });
+  assert.deepEqual(all.calls.map((c) => c.type), ['Steps', 'Weight']);
+  assert.equal(open.read, 5);
+});
+
+test('onType is called when a type starts, with its place in the list', async () => {
+  const events = [];
+  const { readRecords } = makeReader({ Steps: [1], Weight: [1], Height: [1] }, events);
+  const seen = [];
+  await syncAll({
+    recordTypes: ['Steps', 'Weight', 'Height'], allowedTypes: ['Steps', 'Height'],
+    timeRangeFilter: RANGE, readRecords, sendBatch: noSend, ...quiet,
+    onType: (info) => { seen.push(info); events.push(`type:${info.recordType}`); },
+  });
+  assert.deepEqual(seen, [
+    { recordType: 'Steps', index: 1, total: 3 },
+    { recordType: 'Height', index: 3, total: 3 },
+  ]);
+  assert.deepEqual(events, ['type:Steps', 'read:Steps:first', 'type:Height', 'read:Height:first']);
+});
+
+test('failureReason: a request with no response is "network"', () => {
+  assert.equal(failureReason({ message: 'Network Error', request: {} }), 'network');
+  assert.equal(failureReason({ message: 'timeout of 120000ms exceeded', code: 'ECONNABORTED' }), 'network');
+  assert.equal(failureReason(new Error('Network Error')), 'network');
+  assert.equal(failureReason(Object.assign(new Error('connect failed'), { code: 'ECONNREFUSED' })), 'network');
+});
+
+test('failureReason: HTTP 401 and 403 are "signin", any other status is "server"', () => {
+  const http = (status) => ({ message: `Request failed with status code ${status}`, request: {}, response: { status } });
+  assert.equal(failureReason(http(401)), 'signin');
+  assert.equal(failureReason(http(403)), 'signin');
+  assert.equal(failureReason(http(400)), 'server');
+  assert.equal(failureReason(http(500)), 'server');
+  assert.equal(failureReason(http(502)), 'server');
+});
+
+test('failureReason: an HTTP status wins over what the message says', () => {
+  assert.equal(failureReason({ message: 'permission quota', response: { status: 500 } }), 'server');
+});
+
+test('failureReason: Health Connect permission and quota messages', () => {
+  assert.equal(failureReason(new Error('java.lang.SecurityException: caller is not allowed')), 'permission');
+  assert.equal(failureReason(new Error('Missing read permission for the record type')), 'permission');
+  assert.equal(failureReason(new Error('API call quota exceeded, availableQuota: 0')), 'quota');
+  assert.equal(failureReason(new Error('Request rejected. Rate limited request quota has been exceeded')), 'quota');
+  assert.equal(failureReason(new Error('rate limit reached')), 'quota');
+});
+
+test('failureReason: everything else is "other", and the answer is always one known word', () => {
+  const words = ['network', 'signin', 'server', 'permission', 'quota', 'other'];
+  for (const input of [new Error('the same page token came back twice'), new Error(''), null, undefined, 'boom', 42, {}]) {
+    assert.ok(words.includes(failureReason(input)));
+  }
+  assert.equal(failureReason(new Error('the same page token came back twice')), 'other');
+  assert.equal(failureReason(null), 'other');
+});
+
+// What is stored about a sync.
+
+test('storedSummary keeps counts, reason words and facts, and nothing else', async () => {
+  const readRecords = async (type) => {
+    if (type === 'Weight') throw new Error('java.lang.SecurityException: not allowed to read Weight for someone');
+    return { records: [{ time: '2026-12-12T07:30:00.000Z', value: 71.4, metadata: { id: 'a', dataOrigin: 'org.example.watch' } }], pageToken: null };
+  };
+  const summary = await syncAll({
+    recordTypes: ['Steps', 'Weight', 'Height'], allowedTypes: ['Steps', 'Weight'],
+    timeRangeFilter: RANGE, readRecords, sendBatch: noSend, ...quiet,
+  });
+  const run = { startedAt: 1000, finishedAt: 5000, trigger: 'manual', from: Date.parse(RANGE.startTime), to: Date.parse(RANGE.endTime) };
+  const stored = storedSummary(summary, run);
+
+  assert.deepEqual(stored, {
+    ...run,
+    read: 1, sent: 1, reads: 2, failedReads: 1,
+    results: [
+      { recordType: 'Steps', read: 1, sent: 1, skipped: 0, reason: null, notAllowed: false, newestMs: Date.parse('2026-12-12T07:30:00.000Z'), origins: { 'org.example.watch': 1 } },
+      { recordType: 'Weight', read: 0, sent: 0, skipped: 0, reason: 'permission', notAllowed: false, newestMs: null, origins: {} },
+      { recordType: 'Height', read: 0, sent: 0, skipped: 0, reason: null, notAllowed: true, newestMs: null, origins: {} },
+    ],
+  });
+  const text = JSON.stringify(stored);
+  assert.ok(!text.includes('SecurityException'));
+  assert.ok(!text.includes('71.4'));
+  assert.ok(!text.includes('"error"'));
+});
+
+test('storedSummary counts the skipped windows instead of keeping them', () => {
+  const stored = storedSummary({
+    read: 4, sent: 4, reads: 9, failedReads: 5,
+    results: [{ recordType: 'Steps', read: 4, sent: 4, error: null, skipped: [{ from: 'a', to: 'b', message: 'bad record' }, { from: 'c', to: 'd', message: 'bad record' }] }],
+  }, { startedAt: 1, finishedAt: 2, trigger: 'scheduled' });
+  assert.equal(stored.results[0].skipped, 2);
+  assert.ok(!JSON.stringify(stored).includes('bad record'));
+});
+
+test('storedSummary reads back what it wrote without changing it', () => {
+  const stored = storedSummary({
+    read: 9, sent: 7, reads: 3, failedReads: 1,
+    results: [{ recordType: 'Steps', read: 9, sent: 7, skipped: [], error: { message: 'Network Error', request: {} }, newestMs: 123, origins: { 'org.example.watch': 9 } }],
+  }, { startedAt: 10, finishedAt: 20, trigger: 'range', from: 1, to: 2 });
+  assert.equal(stored.results[0].reason, 'network');
+  assert.deepEqual(storedSummary(JSON.parse(JSON.stringify(stored))), stored);
+});
+
+test('storedSummary: a summary from the older build keeps working', () => {
+  const old = { finishedAt: 5000, read: 12, sent: 10, results: [
+    { recordType: 'Steps', sent: 10, error: false },
+    { recordType: 'Weight', sent: 0, error: true },
+  ] };
+  assert.deepEqual(storedSummary(old), {
+    startedAt: null, finishedAt: 5000, trigger: null, from: null, to: null,
+    read: 12, sent: 10, reads: 0, failedReads: 0,
+    results: [
+      { recordType: 'Steps', read: 10, sent: 10, skipped: 0, reason: null, notAllowed: false, newestMs: null, origins: {} },
+      { recordType: 'Weight', read: 0, sent: 0, skipped: 0, reason: 'other', notAllowed: false, newestMs: null, origins: {} },
+    ],
+  });
+});
+
+test('storedSummary: what is not a summary is null, and broken parts are dropped', () => {
+  assert.equal(storedSummary(null), null);
+  assert.equal(storedSummary('true'), null);
+  assert.equal(storedSummary([]), null);
+  const odd = storedSummary({ sent: 'many', results: [null, { sent: 3 }, { recordType: 'Steps', sent: 3, reason: 'a long message', origins: ['x'], trigger: 'x' }] });
+  assert.equal(odd.sent, 0);
+  assert.equal(odd.trigger, null);
+  assert.deepEqual(odd.results, [{ recordType: 'Steps', read: 3, sent: 3, skipped: 0, reason: null, notAllowed: false, newestMs: null, origins: {} }]);
 });
