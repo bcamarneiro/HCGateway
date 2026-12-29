@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  AccessibilityInfo,
   Animated,
   Image,
   ScrollView,
@@ -12,28 +11,11 @@ import {
 } from 'react-native';
 import { colors, fonts, radius, space, tabularNums } from './theme';
 import { afterLine, cardCopy, formatCount, topTypes } from './format';
-import { Group, PrimaryButton, Row, RowValue, TextButton, ThemedSwitch, partStyles } from './parts';
+import { Group, PrimaryButton, Row, RowValue, TextButton, Toggle, partStyles, useReduceMotion } from './parts';
 
 const DOTS = [0, 1, 2, 3, 4];
 const DIM = 0.35;
 const STEP_MS = 160;
-
-// true, false, or null while the system has not answered yet.
-function useReduceMotion() {
-  const [reduce, setReduce] = React.useState(null);
-  React.useEffect(() => {
-    let alive = true;
-    AccessibilityInfo.isReduceMotionEnabled()
-      .then((value) => { if (alive) setReduce(!!value); })
-      .catch(() => { if (alive) setReduce(true); });
-    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', (value) => setReduce(!!value));
-    return () => {
-      alive = false;
-      if (subscription && subscription.remove) subscription.remove();
-    };
-  }, []);
-  return reduce;
-}
 
 // Phone at the left, house at the right, five dots on the way. While `moving`
 // the dots light up one after the other, from the phone to the house.
@@ -205,11 +187,11 @@ export default function HomeScreen({
             </View>
           )}
         >
-          <ThemedSwitch accessibilityLabel="Full 30-day sync" value={fullSyncMode} onValueChange={onToggleFullSync} />
+          <Toggle accessibilityLabel="Full 30-day sync" value={fullSyncMode} onValueChange={onToggleFullSync} />
         </Row>
 
         <Row label="Send crash reports">
-          <ThemedSwitch accessibilityLabel="Send crash reports" value={sentryEnabled} onValueChange={onToggleSentry} />
+          <Toggle accessibilityLabel="Send crash reports" value={sentryEnabled} onValueChange={onToggleSentry} />
         </Row>
 
         <Row label="Sync a date range" onPress={onOpenDateRange}>

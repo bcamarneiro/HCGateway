@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { AccessibilityInfo, Animated, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { colors, fonts, radius, size } from './theme';
 
 // The pill button. `onGround` is the white one that sits on the blue card.
@@ -68,15 +68,68 @@ export function RowValue({ children }) {
   return <Text numberOfLines={1} style={styles.rowValue}>{children}</Text>;
 }
 
-export function ThemedSwitch({ value, onValueChange, accessibilityLabel }) {
+// true, false, or null while the system has not answered yet.
+export function useReduceMotion() {
+  const [reduce, setReduce] = React.useState(null);
+  React.useEffect(() => {
+    let alive = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((value) => { if (alive) setReduce(!!value); })
+      .catch(() => { if (alive) setReduce(true); });
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', (value) => setReduce(!!value));
+    return () => {
+      alive = false;
+      if (subscription && subscription.remove) subscription.remove();
+    };
+  }, []);
+  return reduce;
+}
+
+const TOGGLE_WIDTH = 42;
+const TOGGLE_HEIGHT = 24;
+const TOGGLE_INSET = 2;
+const TOGGLE_THUMB = 20;
+const TOGGLE_TRAVEL = TOGGLE_WIDTH - TOGGLE_THUMB - 2 * TOGGLE_INSET;
+const TOGGLE_MS = 140;
+// Grows the 42x24 pill to a 50x44 touch target.
+const TOGGLE_HIT_SLOP = { top: 10, bottom: 10, left: 4, right: 4 };
+
+// The on/off pill. The thumb slides and the "on" colour fades in over the
+// "off" track, both on the native driver; with reduced motion they jump.
+export function Toggle({ value, onValueChange, disabled, accessibilityLabel }) {
+  const on = !!value;
+  const reduceMotion = useReduceMotion();
+  const position = React.useRef(new Animated.Value(on ? 1 : 0)).current;
+  const shown = React.useRef(on);
+
+  React.useEffect(() => {
+    if (shown.current === on) return undefined;
+    shown.current = on;
+    // Only animate once the system has said motion is fine.
+    if (reduceMotion !== false) {
+      position.setValue(on ? 1 : 0);
+      return undefined;
+    }
+    const slide = Animated.timing(position, { toValue: on ? 1 : 0, duration: TOGGLE_MS, useNativeDriver: true });
+    slide.start();
+    return () => slide.stop();
+  }, [on, reduceMotion, position]);
+
+  const thumbX = position.interpolate({ inputRange: [0, 1], outputRange: [0, TOGGLE_TRAVEL] });
+
   return (
-    <Switch
+    <Pressable
+      accessibilityRole="switch"
       accessibilityLabel={accessibilityLabel}
-      value={!!value}
-      onValueChange={onValueChange}
-      trackColor={{ false: colors.switchOff, true: colors.ground }}
-      thumbColor={colors.card}
-    />
+      accessibilityState={{ checked: on, disabled: !!disabled }}
+      disabled={disabled}
+      hitSlop={TOGGLE_HIT_SLOP}
+      onPress={() => { if (onValueChange) onValueChange(!on); }}
+      style={[styles.toggle, disabled && styles.disabled]}
+    >
+      <Animated.View style={[styles.toggleOn, { opacity: position }]} />
+      <Animated.View style={[styles.toggleThumb, { transform: [{ translateX: thumbX }] }]} />
+    </Pressable>
   );
 }
 
@@ -127,6 +180,28 @@ const styles = StyleSheet.create({
   textButtonLabel: {
     fontFamily: fonts.medium,
     fontSize: 15,
+  },
+
+  toggle: {
+    width: TOGGLE_WIDTH,
+    height: TOGGLE_HEIGHT,
+    borderRadius: TOGGLE_HEIGHT / 2,
+    backgroundColor: colors.switchOff,
+    overflow: 'hidden',
+  },
+  toggleOn: {
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: TOGGLE_HEIGHT / 2,
+    backgroundColor: colors.ground,
+  },
+  toggleThumb: {
+    position: 'absolute',
+    top: TOGGLE_INSET,
+    left: TOGGLE_INSET,
+    width: TOGGLE_THUMB,
+    height: TOGGLE_THUMB,
+    borderRadius: TOGGLE_THUMB / 2,
+    backgroundColor: colors.card,
   },
 
   group: {

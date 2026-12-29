@@ -1,7 +1,7 @@
 import React from 'react';
 import { Image, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
 import { colors, fonts, radius, space } from './theme';
-import { Group, PrimaryButton, Row, ThemedSwitch } from './parts';
+import { Group, PrimaryButton, Row, Toggle } from './parts';
 
 export default function LoginScreen({
   apiBase,
@@ -63,7 +63,7 @@ export default function LoginScreen({
 
       <Group style={styles.crash}>
         <Row first label="Send crash reports">
-          <ThemedSwitch accessibilityLabel="Send crash reports" value={sentryEnabled} onValueChange={onToggleSentry} />
+          <Toggle accessibilityLabel="Send crash reports" value={sentryEnabled} onValueChange={onToggleSentry} />
         </Row>
       </Group>
 
