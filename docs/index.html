@@ -340,8 +340,9 @@ pre code { background: transparent; padding: 0; }
     <section class="block" id="changes" aria-labelledby="changes-title">
       <h2 id="changes-title">What this fork changes</h2>
       <div class="prose">
-        <p>This is a fork of <a href="https://github.com/ShuchirJ/HCGateway">ShuchirJ/HCGateway</a>. The server is the original's, untouched. The changes are in the app:</p>
+        <p>This is a fork of <a href="https://github.com/ShuchirJ/HCGateway">ShuchirJ/HCGateway</a>. The server is the original's, with one fix. The rest is in the app:</p>
         <ul>
+          <li>The server no longer prints the records it receives, or the account's tokens and password hash, to its log. The fix is in this fork's api folder, not in the image the original author publishes.</li>
           <li>A sync reads every page Health Connect has and sends the records in batches of 250. The original read one page of each type.</li>
           <li>A request that fails is tried up to three times, and one record type failing does not stop the others.</li>
           <li>A record Health Connect cannot read no longer hides the rest of its type. The app narrows the read around it and skips only that record.</li>

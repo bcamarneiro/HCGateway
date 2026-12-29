@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  A fork of <a href="https://github.com/ShuchirJ/HCGateway">ShuchirJ/HCGateway</a>. The server is the original's. The app reads everything, and its home screen says what happened.
+  A fork of <a href="https://github.com/ShuchirJ/HCGateway">ShuchirJ/HCGateway</a>. The server is the original's, with one fix. The app reads everything, and its home screen says what happened.
 </p>
 
 ![The four tabs of the app's home screen: Data, Syncs, Checks and Settings](docs/img/screens.png)
@@ -24,8 +24,9 @@ The server can also ask the phone to add or delete records in Health Connect. Th
 
 ## What this fork changes
 
-The server (`api/`) is the same as in the original. The changes are in the app.
+The server (`api/`) is the original's, with one change. The rest is in the app.
 
+- **The server no longer prints your records to its log.** On each sync the original prints the records it receives and the account's document, with its tokens and password hash. The fix is in this fork's `api/` folder, not in the image the original author publishes (see [Run the server](#1-run-the-server)).
 - **A sync reads everything.** It reads every page Health Connect has for each record type and sends the records in batches of 250. The original read one page of each type.
 - **A sync holds up when something fails.** A request that fails is tried up to three times. One record type failing does not stop the others.
 - **One unreadable record no longer hides the rest of its type.** When Health Connect cannot read a record, the app narrows the read around it and skips only that record.
@@ -76,7 +77,7 @@ You need Docker and Docker Compose.
 
 The API listens on port 6644. To use it from your phone, give it an address the phone can reach, for example `https://health.example.net`.
 
-The compose file runs the image the original author publishes (`ghcr.io/shuchirj/hcgateway:latest`). The `api/` folder of this fork has the same code, with a `Dockerfile` if you prefer to build it yourself.
+The compose file runs the image the original author publishes (`ghcr.io/shuchirj/hcgateway:latest`). The `api/` folder of this fork has the same code with the one change above, and a `Dockerfile`: to run the fork's server, build the image from it and put its name in the compose file.
 
 ### 2. Build the app
 
@@ -105,7 +106,7 @@ Without more settings the release build is signed with the debug key in the repo
 | --- | --- |
 | `HCGATEWAY_KEYSTORE` | The path to your keystore. |
 | `HCGATEWAY_KEYSTORE_PASSWORD_FILE` | A file that holds only the password. |
-| `HCGATEWAY_KEY_ALIAS` | The alias of the key. |
+| `HCGATEWAY_KEY_ALIAS` | The alias of the key. `hcgateway` if you leave it out. |
 
 Android only installs an update over an app signed with the same key, so keep the keystore.
 
