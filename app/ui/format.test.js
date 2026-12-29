@@ -4,6 +4,7 @@ const {
   relativeTime,
   formatCount,
   formatInterval,
+  hourWord,
   humanizeType,
   topTypes,
   cardState,
@@ -85,6 +86,32 @@ test('formatInterval: null when there is no positive interval', () => {
   assert.equal(formatInterval(-HOUR), null);
   assert.equal(formatInterval(undefined), null);
   assert.equal(formatInterval(NaN), null);
+});
+
+test('hourWord: "hour" only when the value shown is exactly 1', () => {
+  assert.equal(hourWord('1'), 'hour');
+  assert.equal(hourWord(1), 'hour');
+  assert.equal(hourWord('1.0'), 'hour');
+  assert.equal(hourWord('1.'), 'hour');
+  assert.equal(hourWord(' 1 '), 'hour');
+});
+
+test('hourWord: "hours" for every other value', () => {
+  assert.equal(hourWord('2'), 'hours');
+  assert.equal(hourWord('1.5'), 'hours');
+  assert.equal(hourWord('0.5'), 'hours');
+  assert.equal(hourWord('10'), 'hours');
+  assert.equal(hourWord('0'), 'hours');
+  assert.equal(hourWord(24), 'hours');
+});
+
+test('hourWord: "hours" while the field is empty or not a number', () => {
+  assert.equal(hourWord(''), 'hours');
+  assert.equal(hourWord('   '), 'hours');
+  assert.equal(hourWord('abc'), 'hours');
+  assert.equal(hourWord(undefined), 'hours');
+  assert.equal(hourWord(null), 'hours');
+  assert.equal(hourWord(true), 'hours');
 });
 
 test('humanizeType: splits the words and keeps sentence case', () => {

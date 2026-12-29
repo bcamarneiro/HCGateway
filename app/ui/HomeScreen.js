@@ -10,7 +10,7 @@ import {
   View,
 } from 'react-native';
 import { colors, fonts, radius, space, tabularNums } from './theme';
-import { afterLine, cardCopy, formatCount, topTypes } from './format';
+import { afterLine, cardCopy, formatCount, hourWord, topTypes } from './format';
 import { Group, PrimaryButton, Row, RowValue, TextButton, Toggle, partStyles, useReduceMotion } from './parts';
 
 const DOTS = [0, 1, 2, 3, 4];
@@ -103,6 +103,7 @@ export default function HomeScreen({
   const after = afterLine(summary, taskDelay);
   const chips = topTypes(summary && summary.results, 3);
   const savedHours = (taskDelay / (1000 * 60 * 60)).toString();
+  const shownHours = hoursDraft === null ? savedHours : hoursDraft;
 
   let buttonLabel = 'Sync now';
   if (syncing) buttonLabel = 'Syncing…';
@@ -133,8 +134,10 @@ export default function HomeScreen({
             if (!chip) return <View key={slot} style={styles.chipSlot} />;
             return (
               <View key={slot} style={[styles.chipSlot, styles.chip]}>
-                <Text numberOfLines={1} style={styles.chipNumber}>{formatCount(chip.sent)}</Text>
-                <Text numberOfLines={1} style={styles.chipLabel}>{chip.label}</Text>
+                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={styles.chipNumber}>
+                  {formatCount(chip.sent)}
+                </Text>
+                <Text numberOfLines={2} style={styles.chipLabel}>{chip.label}</Text>
               </View>
             );
           })}
@@ -163,14 +166,14 @@ export default function HomeScreen({
             style={[partStyles.rowInput, styles.hoursInput]}
             underlineColorAndroid="transparent"
             keyboardType="numeric"
-            value={hoursDraft === null ? savedHours : hoursDraft}
+            value={shownHours}
             onChangeText={(text) => {
               setHoursDraft(text);
               onChangeSyncHours(text);
             }}
             onBlur={() => setHoursDraft(null)}
           />
-          <Text style={styles.hoursWord}>hours</Text>
+          <Text style={styles.hoursWord}>{hourWord(shownHours)}</Text>
         </Row>
 
         <Row
@@ -288,6 +291,8 @@ const styles = StyleSheet.create({
 
   chips: {
     flexDirection: 'row',
+    // Stretch, so a chip with a one-line label is as tall as one with two.
+    alignItems: 'stretch',
     gap: 8,
   },
   chipSlot: {
@@ -309,6 +314,7 @@ const styles = StyleSheet.create({
   chipLabel: {
     fontFamily: fonts.regular,
     fontSize: 12.5,
+    lineHeight: 16,
     color: colors.muted,
   },
 

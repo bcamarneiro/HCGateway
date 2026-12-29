@@ -40,6 +40,14 @@ const formatInterval = (ms) => {
   return plural(Math.max(1, Math.round(ms / MINUTE)), 'minute');
 };
 
+// The word after the "Sync every" field: "hour" when the value shown is
+// exactly 1 ("1", "1.0", 1), "hours" for everything else, an empty field included.
+const hourWord = (shown) => {
+  const text = typeof shown === 'string' ? shown.trim() : shown;
+  if (text === '' || text === null || typeof text === 'boolean') return 'hours';
+  return Number(text) === 1 ? 'hour' : 'hours';
+};
+
 // Names that read badly when split word by word.
 const TYPE_LABELS = {
   Vo2Max: 'VO2 max',
@@ -128,6 +136,7 @@ module.exports = {
   relativeTime,
   formatCount,
   formatInterval,
+  hourWord,
   humanizeType,
   topTypes,
   cardState,
