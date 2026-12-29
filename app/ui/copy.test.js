@@ -275,13 +275,29 @@ test('no sentence is glued with dots, dashes or arrows, and none shouts', () => 
   }
 });
 
-test('stallAlertCopy: says since when, and falls back without a time', () => {
+test('stallAlertCopy: says when syncing stopped, in every form of relative time', () => {
   const { stallAlertCopy } = require('./copy');
   const now = new Date(2026, 0, 14, 11, 30).getTime();
+  const DAY = 24 * HOUR;
   assert.deepEqual(stallAlertCopy(now - 26 * HOUR, now), {
-    title: 'Nothing reached home since yesterday',
-    body: 'Open the app to see what stopped.',
+    title: 'Syncing stopped yesterday',
+    body: 'Nothing has reached home since then. Open the app to see why.',
   });
-  assert.equal(stallAlertCopy(now - 3 * 24 * HOUR, now).title, 'Nothing reached home since 3 days ago');
-  assert.equal(stallAlertCopy(null, now).title, 'Nothing has reached home');
+  assert.equal(stallAlertCopy(now - 2 * DAY, now).title, 'Syncing stopped 2 days ago');
+  assert.equal(stallAlertCopy(now - 3 * DAY - HOUR, now).title, 'Syncing stopped 3 days ago');
+  // The alert never fires this early, but the words still hold.
+  assert.equal(stallAlertCopy(now - 5 * HOUR, now).title, 'Syncing stopped 5 hours ago');
+  assert.equal(stallAlertCopy(now - HOUR, now).title, 'Syncing stopped 1 hour ago');
+});
+
+test('stallAlertCopy: with no known time it says so without one', () => {
+  const { stallAlertCopy } = require('./copy');
+  const now = new Date(2026, 0, 14, 11, 30).getTime();
+  const none = {
+    title: 'Syncing is not working',
+    body: 'Nothing has reached home yet. Open the app to see why.',
+  };
+  assert.deepEqual(stallAlertCopy(null, now), none);
+  assert.deepEqual(stallAlertCopy(undefined, now), none);
+  assert.deepEqual(stallAlertCopy(now - HOUR, NaN), none);
 });

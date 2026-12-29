@@ -21,7 +21,7 @@ import * as Sentry from '@sentry/react-native';
 import messaging from '@react-native-firebase/messaging';
 import {Notifications} from 'react-native-notifications';
 import { syncAll, rememberUnreadable, storedSummary, failureReason } from './syncPages';
-import { addEntry, entryFromSummary, failedEntry, recoverHistory, shouldAlert, signedOutEntry, stalledSince } from './syncHistory';
+import { addEntry, entryFromSummary, failedEntry, lastGoodEntry, recoverHistory, shouldAlert, signedOutEntry, stalledSince } from './syncHistory';
 import { buildChecks, checksDue, runChecks } from './checks';
 import { storedFlag } from './storedFlag';
 import { refreshFailureEndsSession } from './session';
@@ -229,7 +229,8 @@ const alertIfStalled = async () => {
     await alertsReady;
     const nowMs = Date.now();
     if (!shouldAlert({ history: syncHistory, nowMs, intervalMs: taskDelay, lastAlertMs: lastStallAlert, enabled: stallAlerts })) return;
-    const words = stallAlertCopy(stalledSince(syncHistory), nowMs);
+    // When no run ever worked there is no "since": the words say "yet" instead.
+    const words = stallAlertCopy(lastGoodEntry(syncHistory) ? stalledSince(syncHistory) : null, nowMs);
     Notifications.postLocalNotification({
       title: words.title,
       body: words.body,

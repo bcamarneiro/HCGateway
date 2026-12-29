@@ -217,12 +217,21 @@ const checksFooter = ({ running, checkedAt, nowMs } = {}) => {
 
 // The sentence under the card when a check has a problem; null when none has.
 // The one notification sent when syncing has stopped. `sinceMs` is when
-// something last reached the server.
+// something last reached the server, or the start of the oldest run on
+// record when nothing ever did. The title reads as a sentence with every
+// form relativeTime gives: "Syncing stopped yesterday", "Syncing stopped
+// 3 days ago", "Syncing stopped 5 hours ago".
 const stallAlertCopy = (sinceMs, nowMs) => {
   const since = relativeTime(sinceMs, nowMs);
+  if (!since) {
+    return {
+      title: 'Syncing is not working',
+      body: 'Nothing has reached home yet. Open the app to see why.',
+    };
+  }
   return {
-    title: since ? `Nothing reached home since ${since}` : 'Nothing has reached home',
-    body: 'Open the app to see what stopped.',
+    title: `Syncing stopped ${since}`,
+    body: 'Nothing has reached home since then. Open the app to see why.',
   };
 };
 
