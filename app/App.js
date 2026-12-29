@@ -951,12 +951,15 @@ export default Sentry.wrap(function App() {
     ReactNativeForegroundService.remove_task('refresh_token');
     // Stop the service once a start that is still under way has landed, so
     // the stop is not overtaken by it. Signing in again starts it afresh.
+    // stopAll() and not stop(): the service counts its starts, and a process
+    // that Android restarted can hold one more than this code made, which a
+    // single stop() would leave running with nobody signed in.
     // Not awaited: a service that will not stop must not keep the owner signed in.
     const starting = serviceStart;
     serviceStart = null;
     Promise.resolve(starting)
       .catch(() => {})
-      .then(() => ReactNativeForegroundService.stop())
+      .then(() => ReactNativeForegroundService.stopAll())
       .catch(err => console.log(`Could not stop the sync service: ${err && err.message}`));
     // Both tokens go, and they are gone before the screen changes: the effect
     // that follows would otherwise use the refresh token to sign in again.
