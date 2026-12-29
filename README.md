@@ -1,75 +1,188 @@
-# HCGateway
-HCGateway is a platform to let developers connect to the Health Connect API on Android via a REST API. You can view the documentation for the REST API [here](https://hcgateway.shuchir.dev/)
+<p align="center">
+  <img src="app/assets/icon.png" width="96" height="96" alt="The HCGateway icon: a house with a heart">
+</p>
 
-<a href="https://www.buymeacoffee.com/shuchir" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" style="height: 60px !important;width: 217px !important;" ></a> 
+<h1 align="center">HCGateway</h1>
 
-# How it works
-The platform consists of two parts:
-- A REST API/server
-- A mobile application that pings the server periodically
+<p align="center">
+  An Android app that reads your records from Health Connect and sends them to a server you run.
+</p>
 
-> [!NOTE]
-> This project is still in development. The API may change without notice. The mobile application is also in development and may not work as expected. Please report any issues you find.
+<p align="center">
+  A fork of <a href="https://github.com/ShuchirJ/HCGateway">ShuchirJ/HCGateway</a>. The server is the original's. The app reads everything, and its home screen says what happened.
+</p>
 
-> [!IMPORTANT]
-> The database was recently migrated from Appwrite to MongoDB. If you were using the Appwrite version, you will need to migrate your data to the new database. You can find the migration script in the `scripts/` folder. You will need to install the `appwrite` and `pymongo` libraries to run the script, then run the script with the following command: `python3 migrate_1.5.0.py`.
+![The four tabs of the app's home screen: Data, Syncs, Checks and Settings](docs/img/screens.png)
 
+## What it does
 
-## How it Works
-- The mobile application pings the server every 2 hours to send data. The following data types are supported-
-    - Active Calories Burned (`activeCaloriesBurned`)
-    - Basal Body Temperature (`basalBodyTemperature`)
-    - Basal Metabolic Rate (`basalMetabolicRate`)
-    - Blood Glucose (`bloodGlucose`)
-    - Blood Pressure (`bloodPressure`)
-    - Body Fat (`bodyFat`)
-    - Body Temperature (`bodyTemperature`)
-    - Bone Mass (`boneMass`)
-    - Cervical Mucus (`cervicalMucus`)
-    - Distance (`distance`)
-    - Exercise (`exerciseSession`)
-    - Elevation Gained (`elevationGained`)
-    - Floors Climbed (`floorsClimbed`)
-    - Heart Rate (`heartRate`)
-    - Height (`height`)
-    - Hydration (`hydration`)
-    - Lean Body Mass (`leanBodyMass`)
-    - Menstruation Flow (`menstruationFlow`)
-    - Menstruation Period (`menstruationPeriod`)
-    - Nutrition (`nutrition`)
-    - Ovulation Test (`ovulationTest`)
-    - Oxygen Saturation (`oxygenSaturation`)
-    - Power (`power`)
-    - Respiratory Rate (`respiratoryRate`)
-    - Resting Heart Rate (`restingHeartRate`)
-    - Sleep (`sleepSession`)
-    - Speed (`speed`)
-    - Steps (`steps`)
-    - StepsCadence (`stepsCadence`)
-    - Total Calories Burned (`totalCaloriesBurned`)
-    - VO2 Max (`vo2Max`)
-    - Weight (`weight`)
-    - Wheelchair Pushes (`wheelchairPushes`)
+1. **On your phone.** Your watch, your scale and your apps write to Health Connect. The app asks Health Connect for 35 record types and reads the ones you allow.
+2. **On the way.** The app sends the records to the server address you typed at login. A sync runs every 2 hours unless you choose another interval, from a foreground service that keeps running when the app is closed.
+3. **At home.** The server, a Flask app with a MongoDB database, stores the records. You read them back over a REST API.
 
-Support for more types is planned for the future.
+The server can also ask the phone to add or delete records in Health Connect. That part needs a Firebase project of your own (see [Firebase](#firebase)).
 
-- Each sync takes approximatly 15 minutes
-- The server encrypts the data using Fernet encryption, then stores it in a mongo database.
-- The server exposes an API to let developers login and get the data for their users.
+## What this fork changes
 
-The platform allows two-way sync, which means you can make changes to your local Health Connect store remotely via REST api.
+The server (`api/`) is the same as in the original. The changes are in the app.
 
-## Get Started
-- There is a live instance hosted at https://api.hcgateway.shuchir.dev/ that you can use. You can also host your own instance. To learn more on Self Hosting, skip down to the Self Hosting section.
-> [!IMPORTANT]
-> **Use the hosted instance at your own risk. By using the hosted server, you acknowledge all responsibility is waived from the server owner.**
-- You can install the mobile application through the APK file. You can find the latest APK file in the releases section of this repository.
-- The minimum requirement for the APK file is Android Oreo (8.0)
-- Once you install the Android APK file, signup by entering a username and password
-- Once you see a screen showing your user id, you have successfully signed up. Your data will sync in 2 hours. This is customizable. You also have the option to force a sync any time through the application.
+- **A sync reads everything.** It reads every page Health Connect has for each record type and sends the records in batches of 250. The original read one page of each type.
+- **A sync holds up when something fails.** A request that fails is tried up to three times. One record type failing does not stop the others.
+- **One unreadable record no longer hides the rest of its type.** When Health Connect cannot read a record, the app narrows the read around it and skips only that record.
+- **Two open pull requests of the original are included.** [#66](https://github.com/ShuchirJ/HCGateway/pull/66) adds the heart rate variability record type, loads the saved sync interval before the service starts, guards the interval field against an empty value, and asks for the health history permission by its real name. [#54](https://github.com/ShuchirJ/HCGateway/pull/54) brings a newer axios.
+- **A new look, called Home.** Its own colours, the Rubik typeface, a new icon and splash screen, and a home screen with four tabs (see [The app](#the-app)).
+- **The sync range is a setting that sticks.** The stored "Full 30-day sync" choice is read when the app starts. A sync of a date range you pick is in Settings.
+- **An alert when syncing stops.** If nothing reaches the server for 24 hours, or for three sync intervals if that is longer, the app sends a notification.
+- **Crash reports are off until you switch them on.** In the original they were on, and went to the original author's Sentry, unless you switched them off.
+- **Losing the network while a token is renewed no longer logs you out.**
+- **A release build can be signed with your own key**, given in environment variables (see [Build the app](#2-build-the-app)).
 
-## Database
-### Users Structure
+## The app
+
+The home screen has a card that says whether your data is home and when the last sync was, a "Sync now" button, and four tabs.
+
+| Tab | What it shows |
+| --- | --- |
+| **Data** | Each record type that has data: how many records the last sync read, which apps wrote them and how recent the latest is. Also the types you did not allow and the types with nothing recorded. |
+| **Syncs** | The last 30 syncs: when each ran, whether it was scheduled or started by hand, how long it took, what it read, and what did not go. |
+| **Checks** | Seven checks, from end to end: the server answers, you are signed in, Health Connect is available, permissions, scheduled syncs, notifications, and whether your latest record is on the server. |
+| **Settings** | The server address, the sync interval in hours, "Full 30-day sync", the alert for when syncing stops, crash reports, a sync of a date range, and "Log out". |
+
+With "Full 30-day sync" on, which is how it starts, each sync reads the last 30 days. With it off, a sync reads from the previous sync on.
+
+## Get started
+
+There is no APK to download: you run the server, build the app and install it on your phone.
+
+### 1. Run the server
+
+You need Docker and Docker Compose.
+
+1. Clone this repository.
+   ```sh
+   git clone https://github.com/bcamarneiro/HCGateway.git
+   cd HCGateway
+   ```
+2. In `docker-compose.yml`, change the MongoDB username and password (`MONGO_INITDB_ROOT_USERNAME` and `MONGO_INITDB_ROOT_PASSWORD`). They come as `root` and `example`.
+3. Copy `api/.env.example` to `api/.env` and set `MONGO_URI` in this form:
+   ```
+   MONGO_URI=mongodb://<username>:<password>@db:27017/hcgateway?authSource=admin
+   ```
+4. The compose file mounts `api/service-account.json` into the container. Only the `push` and `delete` routes read that file. If you use them, save your Firebase key there (see [Firebase](#firebase)). If you do not, remove that `volumes` entry from the `api` service.
+5. Start it.
+   ```sh
+   docker-compose up -d
+   ```
+
+The API listens on port 6644. To use it from your phone, give it an address the phone can reach, for example `https://health.example.net`.
+
+The compose file runs the image the original author publishes (`ghcr.io/shuchirj/hcgateway:latest`). The `api/` folder of this fork has the same code, with a `Dockerfile` if you prefer to build it yourself.
+
+### 2. Build the app
+
+You need Node.js, Java 17 and the Android SDK (with `ANDROID_HOME` set).
+
+1. Install the dependencies from the lockfile, in `app/`.
+   ```sh
+   cd app
+   npx yarn@1.22.22 install --frozen-lockfile
+   ```
+2. Apply the patch to the foreground service library. Nothing runs it for you.
+   ```sh
+   npx patch-package
+   ```
+3. Build the APK.
+   ```sh
+   export SENTRY_DISABLE_AUTO_UPLOAD=true
+   cd android
+   ./gradlew assembleRelease
+   ```
+   The APK is at `app/android/app/build/outputs/apk/release/app-release.apk`.
+
+Without more settings the release build is signed with the debug key in the repository. To sign it with your own key, set these before building:
+
+| Variable | What it is |
+| --- | --- |
+| `HCGATEWAY_KEYSTORE` | The path to your keystore. |
+| `HCGATEWAY_KEYSTORE_PASSWORD_FILE` | A file that holds only the password. |
+| `HCGATEWAY_KEY_ALIAS` | The alias of the key. |
+
+Android only installs an update over an app signed with the same key, so keep the keystore.
+
+### 3. Install it and log in
+
+1. Install the APK on a phone with Android 8.0 or newer (API level 26) and Health Connect.
+2. Open the app. Type a username, a password and your server's address. The Server field starts with the address of the original project's hosted server: replace it with yours.
+3. Press "Log in". If the username is new, the server creates the account.
+4. When the app asks, allow the record types you want to send. Press "Sync now" for the first sync, or leave it to the scheduled one.
+
+## Self-hosting
+
+### Server settings
+
+The server reads these from `api/.env`:
+
+| Variable | What it is |
+| --- | --- |
+| `APP_HOST` | The address to listen on. `0.0.0.0` in the example file. |
+| `APP_PORT` | The port. `6644` in the example file. |
+| `APP_DEBUG` | Flask's debug mode. `True` in the example file. |
+| `MONGO_URI` | The MongoDB connection string. |
+| `FCM_PROJECT_ID` | Your Firebase project id. Only `push` and `delete` need it. |
+| `SENTRY_DSN` | Optional. Sends the server's errors to a Sentry of yours. |
+
+### Without Docker
+
+You need Python 3 and MongoDB.
+
+1. `cd api`
+2. `pip install -r requirements.txt`
+3. Copy `.env.example` to `.env` and fill in the values.
+4. For `push` and `delete`, save your Firebase key as `service-account.json` in `api/`.
+5. `python3 main.py`
+
+### Firebase
+
+Firebase is only needed for `push` and `delete`, the two routes that change Health Connect on the phone. Syncing and reading work without it.
+
+The app is built with the Firebase settings in the repository, which belong to the original project, and they cannot be changed after the build. To push from your own server:
+
+1. Create a Firebase project at https://console.firebase.google.com/ and add an Android app to it.
+2. Download its `google-services.json` and put it in `app/firebase/` and in `app/android/app/`, replacing the ones there. Then build the app.
+3. In the Firebase console, under Project settings > Service accounts, generate a new private key. Save it as `api/service-account.json`.
+4. Set `FCM_PROJECT_ID` in `api/.env`.
+
+### Crash reports
+
+The app can send crash reports to the original author's Sentry. They are off until you switch on "Send crash reports", on the login screen or in Settings. To send them to a Sentry of your own, change the `dsn` in `app/App.js`, the server, organization and project in `app/app.json`, and the same details in `app/android/sentry.properties`.
+
+### The API
+
+Every route is under `/api/v2/`. Every route except `login` and `refresh` needs the header `Authorization: Bearer <token>`.
+
+| Route | What it does |
+| --- | --- |
+| `POST /api/v2/login` | Takes `username` and `password`. Returns a token that lasts 12 hours, and a refresh token. An unknown username is created. |
+| `POST /api/v2/refresh` | Takes `refresh`. Returns a new token. |
+| `DELETE /api/v2/revoke` | Revokes the token. |
+| `POST /api/v2/sync/<type>` | Stores records. This is what the app calls. |
+| `POST /api/v2/fetch/<type>` | Takes `queries`, a MongoDB filter. Returns the records, decrypted. |
+| `PUT /api/v2/push/<type>` | Asks the phone to add records to Health Connect. |
+| `DELETE /api/v2/delete/<type>` | Asks the phone to delete records from Health Connect. |
+| `DELETE /api/v2/sync/<type>` | Deletes records from the server's database. |
+
+The full reference is the original project's: https://hcgateway.shuchir.dev/. The same description is in [`doc/api-documentation.yml`](doc/api-documentation.yml).
+
+### Coming from the Appwrite version
+
+The original project moved its database from Appwrite to MongoDB. If you have data from the Appwrite version, [`scripts/migratedb_1.5.0.py`](scripts/migratedb_1.5.0.py) moves it. The script needs the `appwrite` and `pymongo` libraries.
+
+## Data model
+
+### Accounts
+
+Accounts are in the collection `users` of the database `hcgateway`.
+
 ```
 users {
     _id: string
@@ -81,92 +194,47 @@ users {
     refresh: string
 }
 ```
-> [!NOTE]
-> The password of the user encrypted using Argon 2 format. The password is never stored as is, and cannot be retrieved through any API.
 
-### Database Structure
+`password` is an Argon2 hash. The password itself is not stored.
+
+### Records
+
+Each account has its own database, and each record type its own collection in it.
+
 ```
-hcgateway_[user_id]: string {
-    dataType: string {
+hcgateway_[user id] {
+    [record type] {
         _id: string
-        data: string
         id: string
+        data: string
+        app: string
         start: datetime
         end: datetime
-        app: string
     }
 }
 ```
 
-### Parameters
-- `$id` - The ID of the object. 
-- `data` - The data of the object encrypted using Fernet. When asked for through the API, the data will be decrypted for you using the user's hashed password found from the user id.
-- `id` - The ID of the object- This is the same as `_id` and is only kept for backward compatibility. May be removed in future versions.
-- `start` - The start date and time of the object
-- `end` - The end date and time of the object. Might not be present for some objects.
-- `app` - The app package string that the object was synced from.
+| Field | What it is |
+| --- | --- |
+| `_id` | The record's id in Health Connect. Sending the same record again updates it. |
+| `id` | The same as `_id`. |
+| `data` | The rest of the record, as JSON, encrypted with Fernet. `fetch` returns it decrypted. |
+| `app` | The package name of the app that wrote the record. |
+| `start` | When the record starts, or its time if it has only one. |
+| `end` | When the record ends. Empty for a record with only one time. |
 
+The Fernet key is made from the account's password hash, and that hash is in the same MongoDB. So `data` is not readable by itself, but whoever can read the whole database can read it. `_id`, `app`, `start` and `end` are stored as they are.
 
-## REST API
-The documentation for the REST API can be found at https://hcgateway.shuchir.dev/
+### Record types
 
-## Mobile Application
-The mobile application is a simple Android application that pings the server every 2 hours (customizable) to send data. It starts a foreground service to do this, and the service will run even if the application is closed. The application is written in React Native.
+The app asks for these 35 types. The collection has the same name with a lower-case first letter (`HeartRate` is stored in `heartRate`).
 
-## Self Hosting
-You can self host the server and database for full control. However, if you'd like to push from your own server, you must build the mobile application yourself. You can find the instructions to build the mobile application below. This is because the app is packaged with the firebase key, and cannot change it dynamically. Again, firebase is only necessary if you want to push from your own server.
-### Firebase
-Follow these steps to set up Firebase:
-1. Create a new Firebase project at https://console.firebase.google.com/
-2. Add an Android app to the project
-3. Download the `google-services.json` file and place it in the `firebase/` folder as well as the `android/app/` folder
+`ActiveCaloriesBurned`, `BasalBodyTemperature`, `BasalMetabolicRate`, `BloodGlucose`, `BloodPressure`, `BodyFat`, `BodyTemperature`, `BoneMass`, `CervicalMucus`, `CyclingPedalingCadence`, `Distance`, `ElevationGained`, `ExerciseSession`, `FloorsClimbed`, `HeartRate`, `HeartRateVariabilityRmssd`, `Height`, `Hydration`, `LeanBodyMass`, `MenstruationFlow`, `MenstruationPeriod`, `Nutrition`, `OvulationTest`, `OxygenSaturation`, `Power`, `RespiratoryRate`, `RestingHeartRate`, `SleepSession`, `Speed`, `Steps`, `StepsCadence`, `TotalCaloriesBurned`, `Vo2Max`, `Weight`, `WheelchairPushes`
 
-### Docker (recommended)
-1. **Prerequisites**\
-    Ensure that you have Docker and Docker Compose installed on your system.
+## Credits and license
 
-2. **Setting up the Environment**
+HCGateway was created by Shuchir Jain. This is a fork of [ShuchirJ/HCGateway](https://github.com/ShuchirJ/HCGateway), and the server, the API and most of the app are that project's work. If it is useful to you, you can [buy the author a coffee](https://www.buymeacoffee.com/shuchir).
 
-   - You’ll need to configure environment variables before starting the services.
-   - Copy the provided `.env.example` file to `.env` inside the `api/` directory and configure it as necessary. When setting the `MONGO_URI` variable, the following format should be used: `mongodb://<username>:<password>@db:27017/hcgateway?authSource=admin`
-   - Set the mongo DB username and password in the `docker-compose.yml` file as well.
+The code is free software under the [GNU General Public License, version 3](LICENSE). The app and the project page use the Rubik typeface, under the [SIL Open Font License](docs/fonts/OFL.txt).
 
-    - Visit the firebase console > project settings > Service accounts and click generate new private key
-    - Save the file as `service-account.json` in the `api/` folder
-
-3. **Running the Containers with Docker Compose**\
-    The project uses Docker Compose for easier container orchestration. To run the API using Docker Compose, run the following command:
-    ```bash
-   docker-compose up -d
-   ```
-You can access the API at `http://localhost:6644`
-
-### Manual
-#### Server
-- Prerequisites: Python 3, mongoDB
-- Clone this repository
-- `cd` into the api/ folder
-- run `pip install -r requirements.txt`
-- rename `.env.example` to `.env` and fill in the values
-- Visit the firebase console > project settings > Service accounts and click generate new private key
-- Save the file as `service-account.json` in the `api/` folder
-- run `python3 main.py` to start the server
-
-#### Mobile Application
-- Prerequisites: Node.js 18+, npm, Android Studio (SDK, build-tools, platform-tools), Java 17
-- in another window/tab, `cd` into the app/ folder
-- run `npm install`
-- If you wish to remove sentry:
-```
-yarn remove @sentry/react-native
-npx @sentry/wizard -i reactNative -p android --uninstall
-```
-- If you wish to change sentry to your own instance:
-    - Change the `dsn` in `App.js` to your own DSN
-    - Change the server, org name, and project name in app.json
-    - Change these details again in android/sentry.properties
-    - Change the DSN in the AndroidManifest.xml
-- run `npx patch-package` to apply a patch to the foreground service library
-- run `npm run android` to start the application, or `cd android && ./gradlew assembleRelease` to build the APK file
-    - It is also possible to now use eas build to build the APK file. You can find more at https://docs.expo.dev/build/eas-build/ **NOTE: This must be a local build, since you need to run patch-package before building the APK file.**
-
+To contribute, read [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md).

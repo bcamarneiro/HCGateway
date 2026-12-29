@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1600">
+<meta name="robots" content="noindex">
+<title>HCGateway: the four tabs, for a screenshot</title>
+<link rel="icon" href="img/icon.png">
+<style>
+@font-face { font-family: Rubik; src: url("fonts/Rubik-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: Rubik; src: url("fonts/Rubik-Medium.ttf") format("truetype"); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: Rubik; src: url("fonts/Rubik-SemiBold.ttf") format("truetype"); font-weight: 600; font-style: normal; font-display: swap; }
+:root {
+  --ground: #3B3FD8; --paper: #F3F2FF; --ink: #1B1A3A; --muted: #55548A;
+  --chip: #E3E2FA; --line: #ECEBFB; --card: #FFFFFF; --heart: #FF6F91; --dot: #FF8FA8;
+  --problem: #A8174E; --switch-off: #C9C8DE;
+  --r-card: 30px; --r-button: 25px; --r-group: 22px; --r-chip: 18px;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font-family: Rubik, sans-serif; font-weight: 400; font-size: 17px; line-height: 1.6; }
+img { display: block; }
+
+/* A 1600 by 900 sheet: take the screenshot of .sheet and save it as
+   img/screens.png. The numbers are made up. */
+body { background: var(--paper); }
+.sheet { width: 1600px; height: 900px; background: var(--paper); display: flex; justify-content: center; align-items: flex-start; gap: 32px; padding: 34px 0 0; overflow: hidden; }
+.shot { width: 360px; margin: 0; }
+.shot figcaption { margin-top: 16px; text-align: center; font-weight: 500; font-size: 22px; line-height: 28px; color: var(--ink); }
+.shot .screen { height: 770px; overflow: hidden; }
+.shot .tab { cursor: default; }
+/* ---- The mock-up of the app's screen (copied from index.html) ---- */
+.phone { width: 100%; max-width: 376px; background: var(--paper); border: 8px solid var(--ink); border-radius: 46px; overflow: hidden; color: var(--ink); font-size: 15px; line-height: 21px; text-align: left; }
+.screen { height: 708px; overflow-y: auto; padding: 30px 16px 24px; scrollbar-width: none; }
+.screen::-webkit-scrollbar { display: none; }
+.screen p { margin: 0; }
+.hcard { background: var(--ground); border-radius: var(--r-card); padding: 20px 22px 22px; color: #fff; }
+.hcard-app { font-weight: 500; font-size: 14px; line-height: 18px; color: rgba(255, 255, 255, 0.85); }
+.hcard-headline { margin-top: 10px; font-weight: 600; font-size: 29px; line-height: 33px; letter-spacing: -0.4px; }
+.hcard-subline { margin-top: 6px; font-size: 15px; line-height: 20px; color: rgba(255, 255, 255, 0.9); }
+.mway { height: 58px; margin-top: 12px; display: flex; align-items: center; justify-content: space-between; }
+.mway img.mway-phone { width: 32px; height: 48px; }
+.mway img.mway-house { width: 52px; height: 48px; }
+.mway i { width: 9px; height: 9px; border-radius: 50%; background: var(--dot); }
+.pill { margin-top: 14px; height: 50px; border-radius: var(--r-button); background: #fff; color: var(--ground); font-weight: 600; font-size: 16px; display: flex; align-items: center; justify-content: center; }
+.after { margin-top: 12px; text-align: center; font-size: 13.5px; line-height: 19px; color: var(--muted); }
+.after + .after { margin-top: 2px; font-weight: 500; color: var(--problem); }
+.tabs { margin-top: 14px; display: flex; background: var(--chip); border-radius: var(--r-button); padding: 3px; }
+.tab { flex: 1 1 0; min-width: 0; min-height: 44px; margin: 0; padding: 0 2px; border: 0; border-radius: var(--r-group); background: transparent; color: var(--muted); font: inherit; font-weight: 500; font-size: 14px; display: flex; align-items: center; justify-content: center; gap: 5px; cursor: pointer; }
+.tab[aria-selected="true"], .tab.is-on { background: #fff; color: var(--ink); }
+.tab:focus-visible { outline: 3px solid var(--ground); outline-offset: 2px; }
+.tab-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--problem); }
+.panel { margin-top: 14px; }
+.panel:focus-visible { outline: 3px solid var(--ground); outline-offset: 4px; border-radius: 8px; }
+.lead { font-size: 15px; line-height: 21px; }
+.note { margin-top: 4px; font-size: 13.5px; line-height: 19px; color: var(--muted); }
+.note.is-problem { color: var(--problem); }
+.group { margin-top: 12px; background: var(--card); border-radius: var(--r-group); padding: 0 16px; }
+.row { min-height: 48px; padding: 10px 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); }
+.row:first-child { border-top: 0; }
+.row-main { min-width: 0; flex: 1 1 auto; }
+.row-label { font-size: 15px; line-height: 21px; }
+.row-value { flex: none; font-weight: 500; font-size: 15px; color: var(--ground); font-variant-numeric: tabular-nums; }
+.row-value.is-ink { color: var(--ink); }
+.row-top { align-items: flex-start; }
+.state { flex: none; width: 10px; height: 10px; margin-top: 6px; border-radius: 50%; background: var(--ground); }
+.state.is-problem { background: var(--problem); }
+.tbtn { display: flex; align-items: center; min-height: 44px; font-weight: 500; font-size: 15px; color: var(--ground); }
+.tbtn.is-muted { color: var(--muted); justify-content: center; }
+.tbtn.in-row { min-height: 0; margin-top: 6px; }
+.gap { margin-top: 12px; }
+.toggle { flex: none; width: 42px; height: 24px; border-radius: 12px; background: var(--switch-off); padding: 2px; display: flex; }
+.toggle i { width: 20px; height: 20px; border-radius: 50%; background: #fff; }
+.toggle.is-on { background: var(--ground); justify-content: flex-end; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<main class="sheet">
+  <figure class="shot">
+    <div class="phone">
+      <div class="screen">
+        <div class="hcard">
+          <p class="hcard-app">HCGateway</p>
+          <p class="hcard-headline">Your health data is home</p>
+          <p class="hcard-subline">Last sync 11 minutes ago</p>
+          <div class="mway" aria-hidden="true"><img class="mway-phone" src="img/way-phone.png" alt="" width="32" height="48"><i></i><i></i><i></i><i></i><i></i><img class="mway-house" src="img/way-house.png" alt="" width="52" height="48"></div>
+          <div class="pill">Sync now</div>
+        </div>
+        <p class="after">10,895 records arrived. Next sync around 13:18.</p>
+        <p class="after">1 check found a problem.</p>
+        <div class="tabs">
+          <span class="tab is-on">Data</span>
+          <span class="tab">Syncs</span>
+          <span class="tab">Checks<span class="tab-dot"></span><span class="sr">, 1 problem</span></span>
+          <span class="tab">Settings</span>
+        </div>
+        <div class="panel">
+          <p class="lead">4 record types have data. All of it went home.</p>
+          <p class="note">Read from 30 Nov to today at 11:18.</p>
+          <div class="group">
+            <div class="row"><div class="row-main"><p class="row-label">Heart rate</p><p class="note">From Garmin Connect. Latest 14 minutes ago.</p></div><span class="row-value is-ink">8,640</span></div>
+            <div class="row"><div class="row-main"><p class="row-label">Steps</p><p class="note">From Garmin Connect and Google Fit. Latest 16 minutes ago.</p></div><span class="row-value is-ink">2,212</span></div>
+            <div class="row"><div class="row-main"><p class="row-label">Sleep session</p><p class="note">From Garmin Connect. Latest 4 hours ago.</p></div><span class="row-value is-ink">31</span></div>
+            <div class="row"><div class="row-main"><p class="row-label">Weight</p><p class="note">From Withings. Latest yesterday.</p></div><span class="row-value is-ink">12</span></div>
+          </div>
+          <p class="lead gap">1 record type is not allowed, so it stays on the phone: Blood glucose.</p>
+          <span class="tbtn">Allow in Health Connect</span>
+          <p class="note">3 other record types have nothing recorded.</p>
+          <span class="tbtn">Open Health Connect</span>
+        </div>
+      </div>
+    </div>
+    <figcaption>Data</figcaption>
+  </figure>
+  <figure class="shot">
+    <div class="phone">
+      <div class="screen">
+        <div class="hcard">
+          <p class="hcard-app">HCGateway</p>
+          <p class="hcard-headline">Your health data is home</p>
+          <p class="hcard-subline">Last sync 11 minutes ago</p>
+          <div class="mway" aria-hidden="true"><img class="mway-phone" src="img/way-phone.png" alt="" width="32" height="48"><i></i><i></i><i></i><i></i><i></i><img class="mway-house" src="img/way-house.png" alt="" width="52" height="48"></div>
+          <div class="pill">Sync now</div>
+        </div>
+        <p class="after">10,895 records arrived. Next sync around 13:18.</p>
+        <p class="after">1 check found a problem.</p>
+        <div class="tabs">
+          <span class="tab">Data</span>
+          <span class="tab is-on">Syncs</span>
+          <span class="tab">Checks<span class="tab-dot"></span><span class="sr">, 1 problem</span></span>
+          <span class="tab">Settings</span>
+        </div>
+        <div class="panel">
+          <p class="lead">Next sync around 13:18. It runs every 2 hours.</p>
+          <p class="note">Press a sync to see what it read.</p>
+          <div class="group">
+            <div class="row row-top"><div class="row-main"><p class="row-label">Today, 11:18</p><p class="note">Scheduled. Took 38 s.</p><p class="note">Read from 30 Nov at 11:18 to today at 11:18.</p><p class="note">14 read calls, none failed.</p></div><span class="row-value">10,895</span></div>
+            <div class="row row-top"><div class="row-main"><p class="row-label">Today, 09:18</p><p class="note">Scheduled. Took 38 s.</p></div><span class="row-value">10,895</span></div>
+            <div class="row row-top"><div class="row-main"><p class="row-label">Today, 07:18</p><p class="note">Scheduled. Took 38 s.</p><p class="note is-problem">1 record type did not go home.</p></div><span class="row-value">10,255</span></div>
+            <div class="row row-top"><div class="row-main"><p class="row-label">Today, 05:18</p><p class="note">Scheduled.</p><p class="note is-problem">Could not start. The server did not answer.</p></div></div>
+            <div class="row row-top"><div class="row-main"><p class="row-label">Today, 03:18</p><p class="note">Started by hand. Took 38 s.</p></div><span class="row-value">10,895</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <figcaption>Syncs</figcaption>
+  </figure>
+  <figure class="shot">
+    <div class="phone">
+      <div class="screen">
+        <div class="hcard">
+          <p class="hcard-app">HCGateway</p>
+          <p class="hcard-headline">Your health data is home</p>
+          <p class="hcard-subline">Last sync 11 minutes ago</p>
+          <div class="mway" aria-hidden="true"><img class="mway-phone" src="img/way-phone.png" alt="" width="32" height="48"><i></i><i></i><i></i><i></i><i></i><img class="mway-house" src="img/way-house.png" alt="" width="52" height="48"></div>
+          <div class="pill">Sync now</div>
+        </div>
+        <p class="after">10,895 records arrived. Next sync around 13:18.</p>
+        <p class="after">1 check found a problem.</p>
+        <div class="tabs">
+          <span class="tab">Data</span>
+          <span class="tab">Syncs</span>
+          <span class="tab is-on">Checks<span class="tab-dot"></span><span class="sr">, 1 problem</span></span>
+          <span class="tab">Settings</span>
+        </div>
+        <div class="panel">
+          <div class="group" style="margin-top:0">
+            <div class="row row-top"><span class="state"></span><div class="row-main"><p class="row-label">Server answers</p><p class="note">health.example.net answered in 184 ms.</p></div></div>
+            <div class="row row-top"><span class="state"></span><div class="row-main"><p class="row-label">Signed in</p><p class="note">The server accepts this phone.</p></div></div>
+            <div class="row row-top"><span class="state"></span><div class="row-main"><p class="row-label">Health Connect is available</p><p class="note">The app can ask it for your records.</p></div></div>
+            <div class="row row-top"><span class="state is-problem"></span><div class="row-main"><p class="row-label">Permissions</p><p class="note is-problem">34 of 35 record types are allowed. Not allowed: Blood glucose.</p><span class="tbtn in-row">Allow in Health Connect</span></div></div>
+            <div class="row row-top"><span class="state"></span><div class="row-main"><p class="row-label">Scheduled syncs</p><p class="note">The sync service is running. Next sync around 13:18.</p></div></div>
+            <div class="row row-top"><span class="state"></span><div class="row-main"><p class="row-label">Notifications</p><p class="note">Allowed.</p></div></div>
+            <div class="row row-top"><span class="state"></span><div class="row-main"><p class="row-label">Latest record is home</p><p class="note">Heart rate from today at 11:16 is on the server.</p></div></div>
+          </div>
+          <p class="note gap">Checked 3 minutes ago.</p>
+          <span class="tbtn">Check again</span>
+        </div>
+      </div>
+    </div>
+    <figcaption>Checks</figcaption>
+  </figure>
+  <figure class="shot">
+    <div class="phone">
+      <div class="screen">
+        <div class="hcard">
+          <p class="hcard-app">HCGateway</p>
+          <p class="hcard-headline">Your health data is home</p>
+          <p class="hcard-subline">Last sync 11 minutes ago</p>
+          <div class="mway" aria-hidden="true"><img class="mway-phone" src="img/way-phone.png" alt="" width="32" height="48"><i></i><i></i><i></i><i></i><i></i><img class="mway-house" src="img/way-house.png" alt="" width="52" height="48"></div>
+          <div class="pill">Sync now</div>
+        </div>
+        <p class="after">10,895 records arrived. Next sync around 13:18.</p>
+        <p class="after">1 check found a problem.</p>
+        <div class="tabs">
+          <span class="tab">Data</span>
+          <span class="tab">Syncs</span>
+          <span class="tab">Checks<span class="tab-dot"></span><span class="sr">, 1 problem</span></span>
+          <span class="tab is-on">Settings</span>
+        </div>
+        <div class="panel">
+          <div class="group" style="margin-top:0">
+            <div class="row"><p class="row-label">Server</p><span class="row-value">https://health.example.net</span></div>
+            <div class="row"><p class="row-label">Sync every</p><span class="row-value">2 hours</span></div>
+            <div class="row"><p class="row-label">Full 30-day sync</p><span class="toggle is-on"><i></i><span class="sr">On</span></span></div>
+            <div class="row"><p class="row-label">Alert me when syncing stops</p><span class="toggle is-on"><i></i><span class="sr">On</span></span></div>
+            <div class="row"><p class="row-label">Send crash reports</p><span class="toggle"><i></i><span class="sr">Off</span></span></div>
+            <div class="row"><p class="row-label">Sync a date range</p><span class="row-value">Select dates</span></div>
+          </div>
+          <span class="tbtn is-muted gap">Log out</span>
+        </div>
+      </div>
+    </div>
+    <figcaption>Settings</figcaption>
+  </figure>
+</main>
+</body>
+</html>
