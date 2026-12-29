@@ -12,6 +12,10 @@
   A fork of <a href="https://github.com/ShuchirJ/HCGateway">ShuchirJ/HCGateway</a>. The server is the original's, with one fix. The app reads everything, and its home screen says what happened.
 </p>
 
+<p align="center">
+  <a href="https://camarneiro.com/HCGateway/">Project page</a>
+</p>
+
 ![The four tabs of the app's home screen: Data, Syncs, Checks and Settings](docs/img/screens.png)
 
 ## What it does
