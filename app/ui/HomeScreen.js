@@ -30,19 +30,25 @@ function Way({ moving }) {
       dots.forEach((dot) => dot.setValue(1));
       return undefined;
     }
-    dots.forEach((dot) => dot.setValue(DIM));
-    const loop = Animated.loop(
-      Animated.sequence([
+    // Not Animated.loop: it resets its children before each pass, and a reset
+    // puts every value back to the one it was created with, which is "lit".
+    // Each pass is a fresh sequence instead, restarted from its own callback.
+    let alive = true;
+    let pass = null;
+    const run = () => {
+      dots.forEach((dot) => dot.setValue(DIM));
+      pass = Animated.sequence([
         ...dots.map((dot) => Animated.timing(dot, { toValue: 1, duration: STEP_MS, useNativeDriver: true })),
         Animated.delay(STEP_MS * 2),
-        Animated.parallel(
-          dots.map((dot) => Animated.timing(dot, { toValue: DIM, duration: STEP_MS, useNativeDriver: true })),
-        ),
-      ]),
-    );
-    loop.start();
+      ]);
+      pass.start(({ finished }) => {
+        if (finished && alive) run();
+      });
+    };
+    run();
     return () => {
-      loop.stop();
+      alive = false;
+      if (pass) pass.stop();
       dots.forEach((dot) => dot.setValue(1));
     };
   }, [animate, dots]);
