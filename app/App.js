@@ -61,10 +61,12 @@ Notifications.setNotificationChannel({
   description: 'One notice when nothing has reached the server for a day',
 })
 
-let isSentryEnabled = true;
+// Crash reports go to the original author's Sentry, so they are opt-in:
+// off until "Send crash reports" is switched on, at login or in Settings.
+let isSentryEnabled = false;
 get('sentryEnabled')
   .then(res => {
-    if (res != "false") {
+    if (res == "true") {
       Sentry.init({
         dsn: 'https://e4a201b96ea602d28e90b5e4bbe67aa6@sentry.shuchir.dev/6',
         // enableSpotlight: __DEV__,
