@@ -120,6 +120,7 @@ export default function HomeScreen({
   else if (dateRangeApplied) buttonLabel = 'Sync selected dates';
 
   return (
+    <View style={styles.frame}>
     <ScrollView
       style={styles.screen}
       contentContainerStyle={styles.content}
@@ -177,18 +178,24 @@ export default function HomeScreen({
         )}
       </View>
     </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
+  // The status bar is drawn over the app. The frame keeps that strip clear, so
+  // what scrolls never passes under the clock and the icons.
+  frame: {
     flex: 1,
     backgroundColor: colors.paper,
+    paddingTop: StatusBar.currentHeight || 24,
+  },
+  screen: {
+    flex: 1,
   },
   content: {
     paddingHorizontal: space.screen,
-    // The status bar is drawn over the app, so the content starts below it.
-    paddingTop: (StatusBar.currentHeight || 24) + 10,
+    paddingTop: 10,
   },
 
   card: {
