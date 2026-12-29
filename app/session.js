@@ -60,4 +60,4 @@ const checkSession = ({ getToken, renew, pendingRenewal, send }) => {
   return { post, refreshToken };
 };
 
-module.exports = { refreshFailureEndsSession, oneAtATime, checkSession };
+module.exports = { refreshFailureEndsSession, oneAtATime, checkSession, settled };

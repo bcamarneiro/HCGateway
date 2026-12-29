@@ -24,7 +24,7 @@ import { syncAll, rememberUnreadable, storedSummary, failureReason } from './syn
 import { addEntry, entryFromSummary, failedEntry, lastGoodEntry, recoverHistory, shouldAlert, signedOutEntry, stalledSince } from './syncHistory';
 import { buildChecks, checksDue, runChecks } from './checks';
 import { storedFlag } from './storedFlag';
-import { refreshFailureEndsSession, oneAtATime, checkSession } from './session';
+import { refreshFailureEndsSession, oneAtATime, checkSession, settled } from './session';
 import DateTimePicker, { DateType, useDefaultStyles } from 'react-native-ui-datepicker';
 import { stallAlertCopy } from './ui/copy';
 import HomeScreen from './ui/HomeScreen';
@@ -622,14 +622,18 @@ const runSync = async ({ trigger, customStartTime, customEndTime, startedAt }) =
     timeRangeFilter,
     knownUnreadable,
     readRecords,
-    sendBatch: (recordType, batch) => axios.post(`${apiBase}/api/v2/sync/${recordType}`, {
-      data: batch
-    }, {
-      headers: {
-        "Authorization": `Bearer ${login}`
-      },
-      timeout: 120000
-    }),
+    sendBatch: async (recordType, batch) => {
+      // A renewal under way is about to replace the token: let it land first.
+      await settled(refreshTokenFunc.pending());
+      return axios.post(`${apiBase}/api/v2/sync/${recordType}`, {
+        data: batch
+      }, {
+        headers: {
+          "Authorization": `Bearer ${login}`
+        },
+        timeout: 120000
+      });
+    },
     onType: ({ recordType, index, total }) => {
       progress = { ...progress, recordType, typeIndex: index, typeTotal: total };
       notifySync();
