@@ -57,7 +57,7 @@ With "Full 30-day sync" on, which is how it starts, each sync reads the last 30 
 
 ## Get started
 
-There is no APK to download: you run the server, build the app and install it on your phone.
+You run the server and install the app on your phone. The app is an APK: download it from the [latest release](https://github.com/bcamarneiro/HCGateway/releases/latest), or build it yourself.
 
 ### 1. Run the server
 
@@ -84,6 +84,8 @@ The API listens on port 6644. To use it from your phone, give it an address the 
 The compose file runs the image the original author publishes (`ghcr.io/shuchirj/hcgateway:latest`). The `api/` folder of this fork has the same code with the one change above, and a `Dockerfile`: to run the fork's server, build the image from it and put its name in the compose file.
 
 ### 2. Build the app
+
+Skip this step if you downloaded the APK from the release.
 
 You need Node.js, Java 17 and the Android SDK (with `ANDROID_HOME` set).
 
@@ -116,7 +118,7 @@ Android only installs an update over an app signed with the same key, so keep th
 
 ### 3. Install it and log in
 
-1. Install the APK on a phone with Android 8.0 or newer (API level 26) and Health Connect.
+1. Install the APK on a phone with Android 8.0 or newer (API level 26) and Health Connect. The APK from the release is signed with this fork's key, and Android does not install it over an app signed with another key: if the original app is on the phone, uninstall it first.
 2. Open the app. Type a username, a password and your server's address. The Server field starts with the address of the original project's hosted server: replace it with yours.
 3. Press "Log in". If the username is new, the server creates the account.
 4. When the app asks, allow the record types you want to send. Press "Sync now" for the first sync, or leave it to the scheduled one.

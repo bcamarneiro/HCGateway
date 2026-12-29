@@ -358,7 +358,7 @@ pre code { background: transparent; padding: 0; }
     <section class="block" id="get-started" aria-labelledby="start-title">
       <h2 id="start-title">Get started</h2>
       <div class="prose">
-        <p>There is no APK to download. You run the server, build the app and install it on your phone. The <a href="https://github.com/bcamarneiro/HCGateway#get-started">README</a> has every step in full.</p>
+        <p>You run the server and install the app on your phone. The app is an APK: download it from the <a href="https://github.com/bcamarneiro/HCGateway/releases/latest">latest release</a>, or build it yourself. The <a href="https://github.com/bcamarneiro/HCGateway#get-started">README</a> has every step in full.</p>
         <h3>The server</h3>
         <ol class="steps">
           <li>Install Docker and Docker Compose, and clone the repository.</li>
@@ -366,6 +366,7 @@ pre code { background: transparent; padding: 0; }
           <li>Start it: <code>docker-compose up -d</code>. The API answers on port 6644.</li>
         </ol>
         <h3>The app</h3>
+        <p>With the APK from the release, start at step 4. If the original app is on the phone, uninstall it first: the two are signed with different keys.</p>
         <ol class="steps">
           <li>Install Node.js, Java 17 and the Android SDK.</li>
           <li>In <code>app/</code>, install the dependencies and apply the patch: <code>yarn install --frozen-lockfile</code>, then <code>npx patch-package</code>.</li>
