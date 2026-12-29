@@ -10,6 +10,7 @@ import {
   getGrantedPermissions,
   getSdkStatus,
   SdkAvailabilityStatus,
+  openHealthConnectDataManagement,
 } from 'react-native-health-connect';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
@@ -888,13 +889,23 @@ export default Sentry.wrap(function App() {
           showSyncWarning={showSyncWarning}
           sentryEnabled={isSentryEnabled}
           dateRangeApplied={useCustomDates}
-          dateRangeLabel={`${formatDateToReadable(customStartDate)} – ${formatDateToReadable(customEndDate)}`}
+          dateRangeLabel={`${formatDateToReadable(customStartDate)} to ${formatDateToReadable(customEndDate)}`}
           history={syncHistory}
           nextSyncMs={nextSyncMs()}
           checks={buildChecks({ facts: checkFacts, running: checksRunning, nowMs: Date.now(), intervalMs: taskDelay })}
           checksRunning={checksRunning}
           checkedAt={checkedAt}
           onCheckAgain={runAllChecks}
+          onAllowPermissions={() => {
+            // The checks read the permissions again once the system screen closes.
+            askForPermissions()
+              .catch(err => console.log(`Could not ask for permissions: ${err && err.message}`))
+              .then(runAllChecks);
+          }}
+          onOpenHealthConnect={() => {
+            try { openHealthConnectDataManagement(); }
+            catch (err) { console.log(`Could not open Health Connect: ${err && err.message}`); }
+          }}
           onSync={syncNow}
           onChangeApiBase={changeApiBase}
           onChangeSyncHours={text => {

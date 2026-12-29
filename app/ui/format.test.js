@@ -11,6 +11,8 @@ const {
   hourWord,
   humanizeType,
   topTypes,
+  formatDuration,
+  reasonSentence,
   cardState,
   cardCopy,
   afterLine,
@@ -309,4 +311,83 @@ test('joinWords: one, two and more', () => {
   assert.equal(joinWords(['Steps']), 'Steps');
   assert.equal(joinWords(['Steps', 'Weight']), 'Steps and Weight');
   assert.equal(joinWords(['Steps', 'Weight', 'Height']), 'Steps, Weight and Height');
+});
+
+test('formatDuration: seconds, minutes and hours', () => {
+  assert.equal(formatDuration(48 * SECOND), '48 s');
+  assert.equal(formatDuration(212 * SECOND), '3 min 32 s');
+  assert.equal(formatDuration(120 * SECOND), '2 min');
+  assert.equal(formatDuration(65 * MINUTE), '1 h 5 min');
+  assert.equal(formatDuration(2 * HOUR), '2 h');
+  assert.equal(formatDuration(200), '1 s');
+  assert.equal(formatDuration(null), null);
+  assert.equal(formatDuration(-5), null);
+});
+
+test('reasonSentence: one sentence per reason word, and a fallback', () => {
+  assert.equal(reasonSentence('network'), 'The server did not answer.');
+  assert.equal(reasonSentence('signin'), 'The server did not accept the sign-in.');
+  assert.equal(reasonSentence('server'), 'The server refused them.');
+  assert.equal(reasonSentence('quota'), 'Health Connect asked the app to slow down.');
+  assert.equal(reasonSentence('permission'), 'The app is not allowed to read this.');
+  assert.equal(reasonSentence('other'), 'Something went wrong while reading.');
+  assert.equal(reasonSentence(undefined), 'Something went wrong while reading.');
+});
+
+// The card and the history.
+const run = (outcome, startedAt, extra = {}) => ({ startedAt, finishedAt: outcome === 'interrupted' ? null : startedAt + MINUTE, trigger: 'scheduled', outcome, failure: null, ...extra });
+const GOOD_SUMMARY = { finishedAt: NOW - HOUR, read: 5, sent: 5, results: [{ recordType: 'Steps', read: 5, sent: 5, reason: null }] };
+const card = (history, extra = {}) => cardCopy({ summary: GOOD_SUMMARY, lastSyncMs: NOW - HOUR, history, nowMs: NOW, intervalMs: 2 * HOUR, ...extra });
+
+test('card: syncing says which type it is on', () => {
+  const copy = card([], { syncing: true, progress: { read: 1500, sent: 1284, recordType: 'HeartRateVariabilityRmssd', typeIndex: 16, typeTotal: 35 } });
+  assert.equal(copy.state, 'syncing');
+  assert.equal(copy.subline, '1,284 records sent so far');
+  assert.equal(copy.detail, 'Now on Heart rate variability, 16 of 35 types.');
+  assert.equal(card([], { syncing: true, progress: { read: 0, sent: 0, recordType: null, typeIndex: 0, typeTotal: 0 } }).detail, undefined);
+});
+
+test('card: syncing wins over whatever the history says', () => {
+  assert.equal(card([run('failed', NOW - HOUR, { failure: 'network' })], { syncing: true, progress: {} }).state, 'syncing');
+});
+
+test('card: the newest run was interrupted', () => {
+  const copy = card([run('interrupted', NOW - 3 * HOUR), run('ok', NOW - 5 * HOUR)]);
+  assert.deepEqual(copy, { state: 'interrupted', headline: 'The last sync did not finish', subline: 'It stopped 3 hours ago. Sync now to try again.' });
+});
+
+test('card: the newest run failed, with a headline per reason', () => {
+  const failed = (failure) => card([run('failed', NOW - 12 * MINUTE, { failure }), run('ok', NOW - 5 * HOUR)]);
+  assert.deepEqual(failed('network'), { state: 'failed', headline: 'Home did not answer', subline: 'Last try 11 minutes ago. Look at Checks.' });
+  assert.equal(failed('signin').headline, 'Home did not let this phone in');
+  assert.equal(failed('other').headline, 'The last sync failed');
+  assert.equal(failed('quota').headline, 'The last sync failed');
+});
+
+test('card: an older failure under a newer good run does not show', () => {
+  assert.equal(card([run('ok', NOW - HOUR), run('failed', NOW - 3 * HOUR, { failure: 'network' })]).state, 'home');
+});
+
+test('card: stale when the last run that worked is older than six hours and three intervals', () => {
+  const sevenHours = [run('ok', NOW - 7 * HOUR)];
+  assert.deepEqual(card(sevenHours), { state: 'stale', headline: 'Home is behind', subline: 'Last sync 6 hours ago. It should run every 2 hours.' });
+  assert.equal(card([run('ok', NOW - 5 * HOUR)]).state, 'home');
+  // With a four-hour interval, three intervals is the larger limit.
+  assert.equal(card(sevenHours, { intervalMs: 4 * HOUR }).state, 'home');
+  assert.equal(card([run('partial', NOW - 13 * HOUR)], { intervalMs: 4 * HOUR }).state, 'stale');
+});
+
+test('card: without a history the stored last sync decides whether home is behind', () => {
+  assert.equal(card([], { lastSyncMs: NOW - 2 * DAY }).state, 'stale');
+  assert.equal(card(undefined, { lastSyncMs: NOW - HOUR }).state, 'home');
+  assert.equal(cardCopy({ nowMs: NOW, history: [], intervalMs: 2 * HOUR }).state, 'empty');
+});
+
+test('afterLine: the next sync when it is known and still ahead', () => {
+  const summary = { sent: 1284 };
+  const next = new Date(2026, 11, 29, 13, 5).getTime();
+  assert.equal(afterLine(summary, 2 * HOUR, { nextSyncMs: next, nowMs: next - HOUR }), '1,284 records arrived. Next sync around 13:05.');
+  assert.equal(afterLine(summary, 2 * HOUR, { nextSyncMs: next, nowMs: next + 1 }), '1,284 records arrived. Syncs every 2 hours.');
+  assert.equal(afterLine(summary, 2 * HOUR, { nextSyncMs: null, nowMs: next }), '1,284 records arrived. Syncs every 2 hours.');
+  assert.equal(afterLine(null, 2 * HOUR, { nextSyncMs: next, nowMs: next - HOUR }), 'Next sync around 13:05.');
 });

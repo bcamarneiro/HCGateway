@@ -2,16 +2,22 @@ import React from 'react';
 import {
   Animated,
   Image,
+  Pressable,
   ScrollView,
   StatusBar,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { colors, fonts, radius, space, tabularNums } from './theme';
-import { afterLine, cardCopy, formatCount, hourWord, topTypes } from './format';
-import { Group, PrimaryButton, Row, RowValue, TextButton, Toggle, partStyles, useReduceMotion } from './parts';
+import { afterLine, cardCopy } from './format';
+import { problemLine } from './copy';
+import { PrimaryButton, useReduceMotion } from './parts';
+import Tabs from './Tabs';
+import DataPanel from './DataPanel';
+import SyncsPanel from './SyncsPanel';
+import ChecksPanel from './ChecksPanel';
+import SettingsPanel from './SettingsPanel';
 
 const DOTS = [0, 1, 2, 3, 4];
 const DIM = 0.35;
@@ -78,38 +84,36 @@ function useNow(fixed) {
   return fixed !== undefined ? fixed : Math.max(now, Date.now());
 }
 
+// The card is the one loud thing. Under it: one sentence about what arrived,
+// one more only when a check found a problem, and four quiet panels.
+// `initialTab` is for previews; the screen itself always opens on Data.
 export default function HomeScreen({
   syncing,
   progress,
   summary,
   lastSyncMs,
+  history,
+  nextSyncMs,
+  checks,
+  checksRunning,
+  checkedAt,
   now,
+  initialTab = 'data',
   taskDelay,
-  apiBase,
-  fullSyncMode,
-  showSyncWarning,
-  sentryEnabled,
   dateRangeApplied,
-  dateRangeLabel,
   onSync,
-  onChangeApiBase,
-  onChangeSyncHours,
-  onToggleFullSync,
-  onCancelSyncWarning,
-  onConfirmSyncWarning,
-  onToggleSentry,
-  onOpenDateRange,
-  onLogout,
+  onCheckAgain,
+  onAllowPermissions,
+  onOpenHealthConnect,
+  ...settings
 }) {
   const nowMs = useNow(now);
-  // What is being typed in "Sync every". null means: show the saved interval.
-  const [hoursDraft, setHoursDraft] = React.useState(null);
+  const [tab, setTab] = React.useState(initialTab);
 
-  const copy = cardCopy({ syncing, progress, summary, lastSyncMs, nowMs });
-  const after = afterLine(summary, taskDelay);
-  const chips = topTypes(summary && summary.results, 3);
-  const savedHours = (taskDelay / (1000 * 60 * 60)).toString();
-  const shownHours = hoursDraft === null ? savedHours : hoursDraft;
+  const copy = cardCopy({ syncing, progress, summary, lastSyncMs, history, nowMs, intervalMs: taskDelay });
+  const after = afterLine(summary, taskDelay, { nextSyncMs, nowMs });
+  const problems = (Array.isArray(checks) ? checks : []).filter((check) => check.state === 'problem').length;
+  const problem = problemLine(problems);
 
   let buttonLabel = 'Sync now';
   if (syncing) buttonLabel = 'Syncing…';
@@ -125,96 +129,53 @@ export default function HomeScreen({
         <Text style={styles.appLabel}>HCGateway</Text>
         <Text style={styles.headline}>{copy.headline}</Text>
         <Text style={styles.subline}>{copy.subline}</Text>
+        {!!copy.detail && <Text style={[styles.subline, styles.sublineDetail]}>{copy.detail}</Text>}
         <Way moving={!!syncing} />
         <PrimaryButton onGround label={buttonLabel} disabled={!!syncing} onPress={onSync} />
       </View>
 
-      {!!after && <Text style={styles.after}>{after}</Text>}
-      {!after && <View style={styles.afterGap} />}
+      <View style={styles.lines}>
+        {!!after && <Text style={styles.after}>{after}</Text>}
+        {!!problem && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityHint="Opens Checks"
+            onPress={() => setTab('checks')}
+            style={styles.problemButton}
+          >
+            <Text style={styles.problem}>{problem}</Text>
+          </Pressable>
+        )}
+      </View>
 
-      {chips.length > 0 && (
-        <View style={styles.chips}>
-          {[0, 1, 2].map((slot) => {
-            const chip = chips[slot];
-            // An empty slot keeps the three-column width.
-            if (!chip) return <View key={slot} style={styles.chipSlot} />;
-            return (
-              <View key={slot} style={[styles.chipSlot, styles.chip]}>
-                <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.75}
-                  maxFontSizeMultiplier={1.3}
-                  style={styles.chipNumber}
-                >
-                  {formatCount(chip.sent)}
-                </Text>
-                <Text numberOfLines={3} style={styles.chipLabel}>{chip.label}</Text>
-              </View>
-            );
-          })}
-        </View>
-      )}
+      <Tabs selected={tab} onSelect={setTab} problems={problems} />
 
-      <Group style={styles.settings}>
-        <Row first flush label="Server">
-          <TextInput
-            accessibilityLabel="Server"
-            style={partStyles.rowInput}
-            placeholder="https://"
-            placeholderTextColor={colors.placeholder}
-            underlineColorAndroid="transparent"
-            defaultValue={apiBase}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-            onChangeText={onChangeApiBase}
+      <View style={styles.panel}>
+        {tab === 'data' && (
+          <DataPanel
+            summary={summary}
+            nowMs={nowMs}
+            onAllowPermissions={onAllowPermissions}
+            onOpenHealthConnect={onOpenHealthConnect}
           />
-        </Row>
-
-        <Row flush label="Sync every">
-          <TextInput
-            accessibilityLabel="Sync every, in hours"
-            style={[partStyles.rowInput, styles.hoursInput]}
-            underlineColorAndroid="transparent"
-            keyboardType="numeric"
-            value={shownHours}
-            onChangeText={(text) => {
-              setHoursDraft(text);
-              onChangeSyncHours(text);
-            }}
-            onBlur={() => setHoursDraft(null)}
+        )}
+        {tab === 'syncs' && (
+          <SyncsPanel history={history} syncing={syncing} nextSyncMs={nextSyncMs} nowMs={nowMs} taskDelay={taskDelay} />
+        )}
+        {tab === 'checks' && (
+          <ChecksPanel
+            checks={checks}
+            running={checksRunning}
+            checkedAt={checkedAt}
+            nowMs={nowMs}
+            onCheckAgain={onCheckAgain}
+            onAllowPermissions={onAllowPermissions}
           />
-          <Text style={styles.hoursWord}>{hourWord(shownHours)}</Text>
-        </Row>
-
-        <Row
-          label="Full 30-day sync"
-          below={showSyncWarning && (
-            <View style={styles.warning}>
-              <Text style={styles.warningText}>
-                Warning: Incremental sync only syncs data since the last sync. You may miss data if the app stops abruptly.
-              </Text>
-              <View style={styles.warningButtons}>
-                <TextButton label="Cancel" tone="muted" onPress={onCancelSyncWarning} />
-                <TextButton label="Continue" tone="ground" onPress={onConfirmSyncWarning} />
-              </View>
-            </View>
-          )}
-        >
-          <Toggle accessibilityLabel="Full 30-day sync" value={fullSyncMode} onValueChange={onToggleFullSync} />
-        </Row>
-
-        <Row label="Send crash reports">
-          <Toggle accessibilityLabel="Send crash reports" value={sentryEnabled} onValueChange={onToggleSentry} />
-        </Row>
-
-        <Row label="Sync a date range" onPress={onOpenDateRange}>
-          <RowValue>{dateRangeApplied && dateRangeLabel ? dateRangeLabel : 'Select dates'}</RowValue>
-        </Row>
-      </Group>
-
-      <TextButton label="Log out" tone="muted" onPress={onLogout} style={styles.logout} />
+        )}
+        {tab === 'settings' && (
+          <SettingsPanel taskDelay={taskDelay} dateRangeApplied={dateRangeApplied} {...settings} />
+        )}
+      </View>
     </ScrollView>
   );
 }
@@ -288,78 +249,38 @@ const styles = StyleSheet.create({
     backgroundColor: colors.dot,
   },
 
+  sublineDetail: {
+    marginTop: 2,
+  },
+
+  lines: {
+    paddingTop: 12,
+    paddingBottom: 14,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+  },
   after: {
-    marginTop: 12,
-    marginBottom: 16,
     textAlign: 'center',
-    fontFamily: fonts.regular,
-    fontSize: 13.5,
-    color: colors.muted,
-    fontVariant: tabularNums,
-  },
-  afterGap: {
-    height: 16,
-  },
-
-  chips: {
-    flexDirection: 'row',
-    // Stretch, so a chip with a one-line label is as tall as one with two.
-    alignItems: 'stretch',
-    gap: 8,
-  },
-  chipSlot: {
-    flex: 1,
-  },
-  chip: {
-    backgroundColor: colors.chip,
-    borderRadius: radius.chip,
-    paddingTop: 11,
-    paddingHorizontal: 12,
-    paddingBottom: 10,
-  },
-  chipNumber: {
-    fontFamily: fonts.semiBold,
-    fontSize: 23,
-    color: colors.ink,
-    fontVariant: tabularNums,
-  },
-  chipLabel: {
-    fontFamily: fonts.regular,
-    fontSize: 12.5,
-    lineHeight: 16,
-    color: colors.muted,
-  },
-
-  settings: {
-    marginTop: 14,
-  },
-  hoursInput: {
-    fontVariant: tabularNums,
-  },
-  hoursWord: {
-    marginLeft: 5,
-    fontFamily: fonts.medium,
-    fontSize: 15,
-    color: colors.ground,
-  },
-  warning: {
-    paddingBottom: 6,
-  },
-  warningText: {
     fontFamily: fonts.regular,
     fontSize: 13.5,
     lineHeight: 19,
     color: colors.muted,
+    fontVariant: tabularNums,
   },
-  warningButtons: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    marginRight: -12,
+  problemButton: {
+    minHeight: 44,
+    justifyContent: 'center',
+    marginBottom: -8,
+  },
+  problem: {
+    textAlign: 'center',
+    fontFamily: fonts.medium,
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: colors.problem,
   },
 
-  logout: {
-    alignSelf: 'center',
-    marginTop: 18,
-    marginBottom: 28,
+  panel: {
+    marginTop: 14,
   },
 });

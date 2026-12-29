@@ -44,10 +44,12 @@ export function Group({ children, style }) {
 // `first` leaves out the hairline above; `below` renders under the row, inside
 // the same block. With `onPress` the whole row is a button. `flush` drops the
 // vertical padding, for rows whose right side is a full-height text input.
-export function Row({ label, children, first, below, onPress, flush }) {
+// `wrapLabel` is for a long label next to a small control: the label wraps
+// instead of pushing the control off the row.
+export function Row({ label, children, first, below, onPress, flush, wrapLabel }) {
   const line = (
     <View style={[styles.rowLine, flush && styles.rowLineFlush]}>
-      <Text style={styles.rowLabel}>{label}</Text>
+      <Text style={[styles.rowLabel, wrapLabel && styles.rowLabelWrap]}>{label}</Text>
       {children}
     </View>
   );
@@ -65,7 +67,26 @@ export function Row({ label, children, first, below, onPress, flush }) {
 
 // The value at the right of a row, when it is plain text.
 export function RowValue({ children }) {
-  return <Text numberOfLines={1} style={styles.rowValue}>{children}</Text>;
+  return <Text style={styles.rowValue}>{children}</Text>;
+}
+
+// The small round mark in front of a check. The colour is never alone: the
+// row next to it says the same in words. 'ok' is filled in the ground colour,
+// 'problem' in the problem colour, 'waiting' is grey and 'running' a grey ring.
+export function StateDot({ state, style }) {
+  return (
+    <View
+      accessible={false}
+      importantForAccessibility="no"
+      style={[
+        styles.stateDot,
+        state === 'ok' && styles.stateDotOk,
+        state === 'problem' && styles.stateDotProblem,
+        state === 'running' && styles.stateDotRunning,
+        style,
+      ]}
+    />
+  );
 }
 
 // true, false, or null while the system has not answered yet.
@@ -134,9 +155,37 @@ export function Toggle({ value, onValueChange, disabled, accessibilityLabel }) {
 }
 
 export const partStyles = StyleSheet.create({
+  // The sentence that opens a panel.
+  lead: {
+    fontFamily: fonts.regular,
+    fontSize: 15,
+    lineHeight: 21,
+    color: colors.ink,
+  },
+  // Quiet text under a title or a lead.
+  note: {
+    fontFamily: fonts.regular,
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: colors.muted,
+  },
+  // The same size, for something that went wrong.
+  problemNote: {
+    fontFamily: fonts.regular,
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: colors.problem,
+  },
+  // A text button that starts at the left edge of the text above it.
+  leftButton: {
+    alignSelf: 'flex-start',
+    alignItems: 'flex-start',
+    paddingHorizontal: 0,
+  },
   // Shared by the text inputs that sit at the right of a row.
   rowInput: {
     flex: 1,
+    minWidth: 0,
     minHeight: 48,
     marginLeft: 12,
     paddingVertical: 0,
@@ -204,6 +253,24 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
   },
 
+  stateDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: colors.switchOff,
+  },
+  stateDotOk: {
+    backgroundColor: colors.ground,
+  },
+  stateDotProblem: {
+    backgroundColor: colors.problem,
+  },
+  stateDotRunning: {
+    backgroundColor: 'transparent',
+    borderWidth: 2,
+    borderColor: colors.switchOff,
+  },
+
   group: {
     backgroundColor: colors.card,
     borderRadius: radius.group,
@@ -224,9 +291,15 @@ const styles = StyleSheet.create({
     paddingVertical: 0,
   },
   rowLabel: {
+    // Said out loud, because the web preview would shrink it otherwise.
+    flexShrink: 0,
     fontFamily: fonts.regular,
     fontSize: 15,
     color: colors.ink,
+  },
+  rowLabelWrap: {
+    flexShrink: 1,
+    marginRight: 12,
   },
   rowValue: {
     flexShrink: 1,

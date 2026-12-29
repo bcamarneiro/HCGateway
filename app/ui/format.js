@@ -130,24 +130,108 @@ const failedTypes = (summary) => {
   return summary.results.filter((result) => result && (result.reason || result.error)).length;
 };
 
-// Which of the four faces the card shows.
-const cardState = ({ syncing, summary, lastSyncMs } = {}) => {
+// 48000 → "48 s", 212000 → "3 min 32 s", 120000 → "2 min", 3900000 → "1 h 5 min".
+// null when there is no usable duration.
+const formatDuration = (ms) => {
+  if (!isNumber(ms) || ms < 0) return null;
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  if (seconds < 60) return `${seconds} s`;
+  if (seconds < 3600) {
+    const rest = seconds % 60;
+    return rest ? `${Math.floor(seconds / 60)} min ${rest} s` : `${Math.floor(seconds / 60)} min`;
+  }
+  const minutes = Math.round(seconds / 60);
+  const rest = minutes % 60;
+  return rest ? `${Math.floor(minutes / 60)} h ${rest} min` : `${Math.floor(minutes / 60)} h`;
+};
+
+// A reason word (see failureReason in syncPages.js) as a sentence.
+const REASON_SENTENCES = {
+  network: 'The server did not answer.',
+  signin: 'The server did not accept the sign-in.',
+  server: 'The server refused them.',
+  quota: 'Health Connect asked the app to slow down.',
+  permission: 'The app is not allowed to read this.',
+  other: 'Something went wrong while reading.',
+};
+const reasonSentence = (reason) => REASON_SENTENCES[reason] || REASON_SENTENCES.other;
+
+const STALE_AFTER_MS = 6 * HOUR;
+const STALE_AFTER_INTERVALS = 3;
+
+const runs = (history) => (Array.isArray(history) ? history.filter(Boolean) : []);
+const ranToTheEnd = (entry) => entry.outcome === 'ok' || entry.outcome === 'partial';
+
+// When a sync last reached its end: from the history, else from `lastSyncMs`.
+const lastWorkedMs = (history, lastSyncMs) => {
+  const entry = runs(history).find(ranToTheEnd);
+  if (entry && isNumber(entry.finishedAt)) return entry.finishedAt;
+  return isNumber(lastSyncMs) ? lastSyncMs : null;
+};
+
+// Which face the card shows. `history` is the list of runs, newest first.
+const cardState = ({ syncing, summary, lastSyncMs, history, nowMs, intervalMs } = {}) => {
   if (syncing) return 'syncing';
+  const newest = runs(history)[0];
+  if (newest && newest.outcome === 'interrupted') return 'interrupted';
+  if (newest && newest.outcome === 'failed') return 'failed';
+  const worked = lastWorkedMs(history, lastSyncMs);
+  if (isNumber(worked) && isNumber(nowMs)) {
+    const interval = isNumber(intervalMs) && intervalMs > 0 ? intervalMs : 0;
+    if (nowMs - worked > Math.max(STALE_AFTER_MS, STALE_AFTER_INTERVALS * interval)) return 'stale';
+  }
   if (summary && typeof summary === 'object') return failedTypes(summary) > 0 ? 'partial' : 'home';
   if (isNumber(lastSyncMs)) return 'home';
   return 'empty';
 };
 
-// Headline and subline of the card for the current state.
-const cardCopy = ({ syncing, progress, summary, lastSyncMs, nowMs } = {}) => {
-  const state = cardState({ syncing, summary, lastSyncMs });
+const FAILED_HEADLINES = {
+  network: 'Home did not answer',
+  signin: 'Home did not let this phone in',
+};
+
+// Headline and subline of the card for the current state. While syncing,
+// `detail` is a second line that says which record type it is on.
+const cardCopy = ({ syncing, progress, summary, lastSyncMs, history, nowMs, intervalMs } = {}) => {
+  const state = cardState({ syncing, summary, lastSyncMs, history, nowMs, intervalMs });
   const when = relativeTime(lastSyncMs, nowMs);
+  const newest = runs(history)[0];
 
   if (state === 'syncing') {
-    return {
+    const onType = progress && progress.recordType && progress.typeTotal > 0
+      ? `Now on ${humanizeType(progress.recordType)}, ${formatCount(progress.typeIndex)} of ${formatCount(progress.typeTotal)} types.`
+      : null;
+    const copy = {
       state,
       headline: 'Taking your data home',
       subline: `${formatCount(progress && progress.sent)} records sent so far`,
+    };
+    if (onType) copy.detail = onType;
+    return copy;
+  }
+  if (state === 'interrupted') {
+    const stopped = relativeTime(newest.startedAt, nowMs);
+    return {
+      state,
+      headline: 'The last sync did not finish',
+      subline: stopped ? `It stopped ${stopped}. Sync now to try again.` : 'Sync now to try again.',
+    };
+  }
+  if (state === 'failed') {
+    const tried = relativeTime(isNumber(newest.finishedAt) ? newest.finishedAt : newest.startedAt, nowMs);
+    return {
+      state,
+      headline: FAILED_HEADLINES[newest.failure] || 'The last sync failed',
+      subline: tried ? `Last try ${tried}. Look at Checks.` : 'Look at Checks.',
+    };
+  }
+  if (state === 'stale') {
+    const last = relativeTime(lastWorkedMs(history, lastSyncMs), nowMs);
+    const interval = formatInterval(intervalMs);
+    return {
+      state,
+      headline: 'Home is behind',
+      subline: interval ? `Last sync ${last}. It should run every ${interval}.` : `Last sync ${last}.`,
     };
   }
   if (state === 'partial') {
@@ -173,12 +257,14 @@ const cardCopy = ({ syncing, progress, summary, lastSyncMs, nowMs } = {}) => {
   };
 };
 
-// The line under the card: what arrived and how often the app syncs.
-const afterLine = (summary, intervalMs) => {
+// The line under the card: what arrived, and when the next sync is. When the
+// next run is unknown or already due it says how often the app syncs instead.
+const afterLine = (summary, intervalMs, { nextSyncMs, nowMs } = {}) => {
   const interval = formatInterval(intervalMs);
   const parts = [];
   if (summary && typeof summary === 'object') parts.push(`${formatCount(summary.sent)} records arrived.`);
-  if (interval) parts.push(`Syncs every ${interval}.`);
+  if (isNumber(nextSyncMs) && isNumber(nowMs) && nextSyncMs > nowMs) parts.push(`Next sync around ${formatClock(nextSyncMs)}.`);
+  else if (interval) parts.push(`Syncs every ${interval}.`);
   return parts.join(' ');
 };
 
@@ -193,6 +279,8 @@ module.exports = {
   hourWord,
   humanizeType,
   topTypes,
+  formatDuration,
+  reasonSentence,
   cardState,
   cardCopy,
   afterLine,

@@ -12,6 +12,8 @@ const colors = {
   heart: '#FF6F91',
   dot: '#FF8FA8',
   switchOff: '#C9C8DE',
+  // Deep raspberry for problem text and problem dots: 7.2:1 on card, 6.5:1 on paper.
+  problem: '#A8174E',
   // muted at 70 % opacity, for input placeholders
   placeholder: 'rgba(85, 84, 138, 0.7)',
 };
