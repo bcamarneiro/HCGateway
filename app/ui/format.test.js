@@ -115,10 +115,15 @@ test('hourWord: "hours" while the field is empty or not a number', () => {
 });
 
 test('humanizeType: splits the words and keeps sentence case', () => {
-  assert.equal(humanizeType('ActiveCaloriesBurned'), 'Active calories burned');
+  assert.equal(humanizeType('BasalBodyTemperature'), 'Basal body temperature');
   assert.equal(humanizeType('HeartRate'), 'Heart rate');
   assert.equal(humanizeType('Steps'), 'Steps');
   assert.equal(humanizeType('SleepSession'), 'Sleep session');
+});
+
+test('humanizeType: short labels for the calorie types', () => {
+  assert.equal(humanizeType('ActiveCaloriesBurned'), 'Active calories');
+  assert.equal(humanizeType('TotalCaloriesBurned'), 'Total calories');
 });
 
 test('humanizeType: names that need a hand, and empty input', () => {

@@ -48,13 +48,15 @@ const hourWord = (shown) => {
   return Number(text) === 1 ? 'hour' : 'hours';
 };
 
-// Names that read badly when split word by word.
+// Names that read badly when split word by word, or that are too long for a chip.
 const TYPE_LABELS = {
+  ActiveCaloriesBurned: 'Active calories',
+  TotalCaloriesBurned: 'Total calories',
   Vo2Max: 'VO2 max',
   HeartRateVariabilityRmssd: 'Heart rate variability',
 };
 
-// "ActiveCaloriesBurned" → "Active calories burned".
+// "BasalBodyTemperature" → "Basal body temperature".
 const humanizeType = (recordType) => {
   if (typeof recordType !== 'string' || !recordType) return '';
   if (TYPE_LABELS[recordType]) return TYPE_LABELS[recordType];

@@ -140,10 +140,16 @@ export default function HomeScreen({
             if (!chip) return <View key={slot} style={styles.chipSlot} />;
             return (
               <View key={slot} style={[styles.chipSlot, styles.chip]}>
-                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={styles.chipNumber}>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.75}
+                  maxFontSizeMultiplier={1.3}
+                  style={styles.chipNumber}
+                >
                   {formatCount(chip.sent)}
                 </Text>
-                <Text numberOfLines={2} style={styles.chipLabel}>{chip.label}</Text>
+                <Text numberOfLines={3} style={styles.chipLabel}>{chip.label}</Text>
               </View>
             );
           })}
