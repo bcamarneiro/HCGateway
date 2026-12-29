@@ -401,6 +401,32 @@ const restoreLogin = async () => {
   return login;
 }
 
+// The start of the foreground service that is under way or done, or null.
+// The login effect can run twice in a row, and the service counts its starts:
+// two starts would need two stops, and logging out sends one.
+let serviceStart = null;
+const startService = () => {
+  if (!serviceStart) {
+    const attempt = Promise.resolve()
+      .then(() => ReactNativeForegroundService.start({
+        id: 1244,
+        title: 'HCGateway Sync Service',
+        message: 'HCGateway is working in the background to sync your data.',
+        icon: 'ic_launcher',
+        setOnlyAlertOnce: true,
+        color: '#000000',
+      }))
+      .then(() => console.log('Foreground service started'));
+    serviceStart = attempt;
+    attempt.catch(err => {
+      console.log(`Could not start the sync service: ${err && err.message}`);
+      // Let the next sign-in or app start try again.
+      if (serviceStart === attempt) serviceStart = null;
+    });
+  }
+  return serviceStart;
+};
+
 // The record types Health Connect lets the app read right now, or undefined
 // when it would not say (then every type is tried, as before).
 const readableTypes = async () => {
@@ -776,18 +802,16 @@ export default Sentry.wrap(function App() {
           onError: e => console.log(`Error logging:`, e),
         });
 
-        ReactNativeForegroundService.start({
-          id: 1244,
-          title: 'HCGateway Sync Service',
-          message: 'HCGateway is working in the background to sync your data.',
-          icon: 'ic_launcher',
-          setOnlyAlertOnce: true,
-          color: '#000000',
-        }).then(() => console.log('Foreground service started'));
+        const started = startService();
 
         forceUpdate()
-        // The history is loaded first: the scheduled-syncs check reads it.
-        historyReady.then(runAllChecks);
+        // The first checks wait for two things. The history, because the
+        // scheduled-syncs check reads it. And the service, because it only
+        // counts as running once start() is past its first native call: asked
+        // earlier, the check would report a service that is in fact starting.
+        // A start that failed still lets the checks run, and they then say,
+        // truthfully, that the service is not running.
+        Promise.all([started.catch(() => {}), historyReady]).then(() => runAllChecks());
       }
     })
   }, [login])
@@ -925,14 +949,15 @@ export default Sentry.wrap(function App() {
     // Nothing may sync or refresh the token for an account that has left.
     ReactNativeForegroundService.remove_task('hcgateway_sync');
     ReactNativeForegroundService.remove_task('refresh_token');
+    // Stop the service once a start that is still under way has landed, so
+    // the stop is not overtaken by it. Signing in again starts it afresh.
     // Not awaited: a service that will not stop must not keep the owner signed in.
-    try {
-      Promise.resolve(ReactNativeForegroundService.stop())
-        .catch(err => console.log(`Could not stop the sync service: ${err && err.message}`));
-    }
-    catch (err) {
-      console.log(`Could not stop the sync service: ${err && err.message}`);
-    }
+    const starting = serviceStart;
+    serviceStart = null;
+    Promise.resolve(starting)
+      .catch(() => {})
+      .then(() => ReactNativeForegroundService.stop())
+      .catch(err => console.log(`Could not stop the sync service: ${err && err.message}`));
     // Both tokens go, and they are gone before the screen changes: the effect
     // that follows would otherwise use the refresh token to sign in again.
     // The marker goes too, so the next start does not report an interrupted run.
