@@ -126,6 +126,18 @@ const lastGoodEntry = (history) => readHistory(history).find(worked) || null;
 // The newest run with the given trigger, or null.
 const newestWithTrigger = (history, trigger) => readHistory(history).find((entry) => entry.trigger === trigger) || null;
 
+// What a sync that found no token in memory leaves in the history.
+// `refreshed` is what the token refresh answered:
+//   'none'    no refresh token is stored: nobody is signed in, on purpose.
+//             That is not a run, so there is no entry (null).
+//   'offline' the server could not be reached: a failed run, reason 'network'.
+//   anything else ('refused'): the server turned the saved sign-in down, a
+//             failed run with reason 'signin'.
+const signedOutEntry = ({ refreshed, startedAt, finishedAt, trigger } = {}) => {
+  if (refreshed === 'none') return null;
+  return failedEntry({ startedAt, finishedAt, trigger, failure: refreshed === 'offline' ? 'network' : 'signin' });
+};
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const isMs = (value) => typeof value === 'number' && Number.isFinite(value);
 
@@ -155,6 +167,7 @@ const shouldAlert = ({ history, nowMs, intervalMs, lastAlertMs, enabled } = {}) 
 
 module.exports = {
   MAX_ENTRIES,
+  signedOutEntry,
   stalledSince,
   shouldAlert,
   entryFromSummary,

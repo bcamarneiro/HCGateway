@@ -21,7 +21,7 @@ import * as Sentry from '@sentry/react-native';
 import messaging from '@react-native-firebase/messaging';
 import {Notifications} from 'react-native-notifications';
 import { syncAll, rememberUnreadable, storedSummary, failureReason } from './syncPages';
-import { addEntry, entryFromSummary, failedEntry, recoverHistory, shouldAlert, stalledSince } from './syncHistory';
+import { addEntry, entryFromSummary, failedEntry, recoverHistory, shouldAlert, signedOutEntry, stalledSince } from './syncHistory';
 import { buildChecks, checksDue, runChecks } from './checks';
 import { storedFlag } from './storedFlag';
 import { refreshFailureEndsSession } from './session';
@@ -501,8 +501,15 @@ const sync = async ({ trigger = 'scheduled', customStartTime, customEndTime } = 
       Sentry.captureException(err);
       entry = failedEntry({ startedAt, finishedAt: Date.now(), trigger, failure: failureReason(err) });
     }
-    await recordRun(entry);
-    await alertIfStalled();
+    if (entry) {
+      await recordRun(entry);
+      await alertIfStalled();
+    }
+    else {
+      // Nobody is signed in: not a run, so no entry and no alert. Only the
+      // marker written above has to go.
+      await delkey('syncMarker');
+    }
   }
   finally {
     syncRunning = false;
@@ -513,13 +520,15 @@ const sync = async ({ trigger = 'scheduled', customStartTime, customEndTime } = 
   if (AppState.currentState === 'active') runAllChecks();
 }
 
-// Runs one sync and resolves to its history entry. Throws when it cannot go on.
+// Runs one sync and resolves to its history entry, or to null when nobody is
+// signed in. Throws when it cannot go on.
 const runSync = async ({ trigger, customStartTime, customEndTime, startedAt }) => {
   const refreshed = login ? null : await refreshTokenFunc();
   if (!login) {
     console.log("Not logged in, skipping this sync.");
     // Offline is not the same as refused: the saved sign-in may still be good.
-    return failedEntry({ startedAt, finishedAt: Date.now(), trigger, failure: refreshed === 'offline' ? 'network' : 'signin' });
+    // And with no saved sign-in at all there is nothing to record (null).
+    return signedOutEntry({ refreshed, startedAt, finishedAt: Date.now(), trigger });
   }
   const isInitialized = await initialize();
   console.log("Syncing data...");

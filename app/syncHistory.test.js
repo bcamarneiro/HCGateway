@@ -180,3 +180,19 @@ test('shouldAlert: a run that just worked keeps it quiet', () => {
   const history = [goodAt(T0 + 3 * DAY), failedAt(T0 + 2 * DAY), goodAt(T0)];
   assert.equal(shouldAlert({ history, nowMs: T0 + 3 * DAY + 1000, intervalMs: 2 * HOUR, lastAlertMs: null, enabled: true }), false);
 });
+
+test('signedOutEntry: nobody signed in is not a run; refused and offline are failed runs', () => {
+  const { signedOutEntry } = require('./syncHistory');
+  const run = { startedAt: T0, finishedAt: T0 + 500, trigger: 'scheduled' };
+  assert.equal(signedOutEntry({ ...run, refreshed: 'none' }), null);
+  const refused = signedOutEntry({ ...run, refreshed: 'refused' });
+  assert.equal(refused.outcome, 'failed');
+  assert.equal(refused.failure, 'signin');
+  assert.equal(refused.trigger, 'scheduled');
+  assert.equal(refused.startedAt, T0);
+  const offline = signedOutEntry({ ...run, refreshed: 'offline' });
+  assert.equal(offline.outcome, 'failed');
+  assert.equal(offline.failure, 'network');
+  // No answer at all is treated like a refusal, as before.
+  assert.equal(signedOutEntry({ ...run, refreshed: undefined }).failure, 'signin');
+});
