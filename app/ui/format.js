@@ -40,6 +40,53 @@ const formatInterval = (ms) => {
   return plural(Math.max(1, Math.round(ms / MINUTE)), 'minute');
 };
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const pad2 = (n) => (n < 10 ? `0${n}` : String(n));
+
+// "09:05", on the 24-hour clock, in the phone's own time zone. Written by
+// hand, like formatCount, so it does not depend on the device locale.
+// null when there is no usable time.
+const formatClock = (ms) => {
+  if (!isNumber(ms)) return null;
+  const date = new Date(ms);
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+};
+
+const dayStart = (ms) => {
+  const date = new Date(ms);
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+};
+
+// "Today", "Yesterday", "27 Dec", or "27 Dec 2025" for another year than the
+// current one. With `inSentence` the two words start in lower case.
+const formatDay = (ms, nowMs, { inSentence = false } = {}) => {
+  if (!isNumber(ms)) return null;
+  if (isNumber(nowMs)) {
+    // Rounded, because a day with a clock change is not 24 hours long.
+    const daysAgo = Math.round((dayStart(nowMs) - dayStart(ms)) / DAY);
+    if (daysAgo === 0) return inSentence ? 'today' : 'Today';
+    if (daysAgo === 1) return inSentence ? 'yesterday' : 'Yesterday';
+  }
+  const date = new Date(ms);
+  const day = `${date.getDate()} ${MONTHS[date.getMonth()]}`;
+  return isNumber(nowMs) && new Date(nowMs).getFullYear() === date.getFullYear() ? day : `${day} ${date.getFullYear()}`;
+};
+
+// "Today, 11:01", "Yesterday, 23:10", "27 Dec, 09:00". With `inSentence`:
+// "today at 11:01", "27 Dec at 09:00".
+const formatDayTime = (ms, nowMs, { inSentence = false } = {}) => {
+  if (!isNumber(ms)) return null;
+  const day = formatDay(ms, nowMs, { inSentence });
+  return inSentence ? `${day} at ${formatClock(ms)}` : `${day}, ${formatClock(ms)}`;
+};
+
+// "A", "A and B", "A, B and C".
+const joinWords = (words) => {
+  const list = (Array.isArray(words) ? words : []).filter(Boolean);
+  if (list.length <= 1) return list.join('');
+  return `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
+};
+
 // The word after the "Sync every" field: "hour" when the value shown is
 // exactly 1 ("1", "1.0", 1), "hours" for everything else, an empty field included.
 const hourWord = (shown) => {
@@ -136,6 +183,10 @@ const afterLine = (summary, intervalMs) => {
 };
 
 module.exports = {
+  formatClock,
+  formatDay,
+  formatDayTime,
+  joinWords,
   relativeTime,
   formatCount,
   formatInterval,

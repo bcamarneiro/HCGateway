@@ -1,6 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
+  formatClock,
+  formatDay,
+  formatDayTime,
+  joinWords,
   relativeTime,
   formatCount,
   formatInterval,
@@ -260,4 +264,49 @@ test('cardState: a type with a reason word makes the card partial, like the old 
   ] };
   assert.equal(cardState({ syncing: false, summary, lastSyncMs: NOW }), 'partial');
   assert.equal(cardCopy({ summary, lastSyncMs: NOW, nowMs: NOW }).subline, '1 record type could not be sent. Last try just now.');
+});
+
+// Clock and day. These use the time zone of the machine, as the phone does,
+// so the instants are built with the local-time constructor.
+const at = (y, mo, d, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime();
+const TODAY = at(2026, 12, 29, 11, 30);
+
+test('formatClock: 24-hour clock with two digits each', () => {
+  assert.equal(formatClock(at(2026, 12, 29, 9, 5)), '09:05');
+  assert.equal(formatClock(at(2026, 12, 29, 23, 10)), '23:10');
+  assert.equal(formatClock(at(2026, 12, 29, 0, 0)), '00:00');
+  assert.equal(formatClock(null), null);
+  assert.equal(formatClock(NaN), null);
+});
+
+test('formatDay: today and yesterday go by the calendar day, not by 24 hours', () => {
+  assert.equal(formatDay(at(2026, 12, 29, 0, 1), TODAY), 'Today');
+  assert.equal(formatDay(at(2026, 12, 28, 23, 59), TODAY), 'Yesterday');
+  assert.equal(formatDay(at(2026, 12, 28, 0, 0), TODAY), 'Yesterday');
+  assert.equal(formatDay(at(2026, 12, 27, 23, 59), TODAY), '27 Dec');
+});
+
+test('formatDay: another year is written out, and a sentence gets lower case', () => {
+  assert.equal(formatDay(at(2025, 12, 27), TODAY), '27 Dec 2025');
+  assert.equal(formatDay(at(2026, 1, 5), TODAY), '5 Jan');
+  assert.equal(formatDay(at(2026, 12, 29, 8), TODAY, { inSentence: true }), 'today');
+  assert.equal(formatDay(at(2026, 12, 28, 8), TODAY, { inSentence: true }), 'yesterday');
+  assert.equal(formatDay(at(2026, 12, 1, 8), TODAY, { inSentence: true }), '1 Dec');
+  assert.equal(formatDay(undefined, TODAY), null);
+});
+
+test('formatDayTime: the three shapes of a run title', () => {
+  assert.equal(formatDayTime(at(2026, 12, 29, 11, 1), TODAY), 'Today, 11:01');
+  assert.equal(formatDayTime(at(2026, 12, 28, 23, 10), TODAY), 'Yesterday, 23:10');
+  assert.equal(formatDayTime(at(2026, 12, 27, 9, 0), TODAY), '27 Dec, 09:00');
+  assert.equal(formatDayTime(at(2026, 12, 29, 11, 1), TODAY, { inSentence: true }), 'today at 11:01');
+  assert.equal(formatDayTime(at(2026, 12, 27, 9, 0), TODAY, { inSentence: true }), '27 Dec at 09:00');
+  assert.equal(formatDayTime(null, TODAY), null);
+});
+
+test('joinWords: one, two and more', () => {
+  assert.equal(joinWords([]), '');
+  assert.equal(joinWords(['Steps']), 'Steps');
+  assert.equal(joinWords(['Steps', 'Weight']), 'Steps and Weight');
+  assert.equal(joinWords(['Steps', 'Weight', 'Height']), 'Steps, Weight and Height');
 });

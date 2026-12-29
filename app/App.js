@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View, Modal } from 'react-native';
+import { AppState, StyleSheet, Text, View, Modal } from 'react-native';
 import React from 'react';
 import { StatusBar } from 'expo-status-bar';
 import {
@@ -8,17 +8,20 @@ import {
   insertRecords,
   deleteRecordsByUuids,
   getGrantedPermissions,
+  getSdkStatus,
+  SdkAvailabilityStatus,
 } from 'react-native-health-connect';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
 import axios from 'axios';
 import ReactNativeForegroundService from '@supersami/rn-foreground-service';
-import {requestNotifications} from 'react-native-permissions';
+import {requestNotifications, checkNotifications} from 'react-native-permissions';
 import * as Sentry from '@sentry/react-native';
 import messaging from '@react-native-firebase/messaging';
 import {Notifications} from 'react-native-notifications';
 import { syncAll, rememberUnreadable, storedSummary, failureReason } from './syncPages';
 import { addEntry, entryFromSummary, failedEntry, recoverHistory } from './syncHistory';
+import { buildChecks, checksDue, runChecks } from './checks';
 import { storedFlag } from './storedFlag';
 import { refreshFailureEndsSession } from './session';
 import DateTimePicker, { DateType, useDefaultStyles } from 'react-native-ui-datepicker';
@@ -119,6 +122,11 @@ let lastSyncSummary = null;
 // marker sits in storage; one that is still there at start means the app died
 // in the middle of that run.
 let syncHistory = [];
+// What the checks found (see checks.js). A new run replaces the facts one by
+// one, so the screen keeps showing the last answer until the new one is in.
+let checkFacts = {};
+let checksRunning = false;
+let checkedAt = null;
 const syncListeners = new Set();
 const subscribeToSync = (listener) => {
   syncListeners.add(listener);
@@ -359,6 +367,69 @@ const readableTypes = async () => {
   }
 };
 
+// The moment the foreground task syncs next, when the task exists.
+const nextSyncMs = () => {
+  try {
+    const task = ReactNativeForegroundService.get_task('hcgateway_sync');
+    return task ? task.nextExecutionTime : null;
+  } catch {
+    return null;
+  }
+};
+
+// Gathers the facts behind the Checks panel. Never two runs at once.
+const runAllChecks = async () => {
+  if (checksRunning || !login) return;
+  checksRunning = true;
+  notifySync();
+  try {
+    await runChecks({
+      apiBase,
+      recordTypes: RECORD_TYPES,
+      summary: lastSyncSummary,
+      history: syncHistory,
+      // `login` is read at call time: a refresh in between replaces it.
+      post: (url, body) => axios.post(url, body, {
+        headers: {
+          "Authorization": `Bearer ${login}`
+        },
+        timeout: 15000
+      }),
+      refreshToken: refreshTokenFunc,
+      getSdkStatus: async () => {
+        const status = await getSdkStatus();
+        if (status === SdkAvailabilityStatus.SDK_AVAILABLE) return 'available';
+        if (status === SdkAvailabilityStatus.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED) return 'update';
+        return 'missing';
+      },
+      getGrantedPermissions: async () => {
+        await initialize();
+        return getGrantedPermissions();
+      },
+      serviceRunning: () => ReactNativeForegroundService.is_running(),
+      nextSyncMs,
+      notificationStatus: async () => (await checkNotifications()).status,
+      readRecords: async (recordType, options) => {
+        await initialize();
+        return readRecords(recordType, options);
+      },
+      isSyncing: () => syncing,
+      onFact: (facts) => {
+        checkFacts = { ...checkFacts, ...facts };
+        notifySync();
+      },
+    });
+  }
+  catch (err) {
+    console.log(`Checks failed: ${err && err.message}`);
+  }
+  finally {
+    checksRunning = false;
+    checkedAt = Date.now();
+    notifySync();
+  }
+};
+
 // `trigger` says who started it: 'scheduled' (the foreground task), 'manual'
 // (the button) or 'range' (the button with a date range applied).
 const sync = async ({ trigger = 'scheduled', customStartTime, customEndTime } = {}) => {
@@ -392,6 +463,8 @@ const sync = async ({ trigger = 'scheduled', customStartTime, customEndTime } = 
     syncing = false;
     notifySync();
   }
+  // With the app on screen, look again now that there is something new to compare.
+  if (AppState.currentState === 'active') runAllChecks();
 }
 
 // Runs one sync and resolves to its history entry. Throws when it cannot go on.
@@ -568,6 +641,14 @@ export default Sentry.wrap(function App() {
 
   React.useEffect(() => subscribeToSync(forceUpdate), []);
 
+  // Coming back to the app checks again, unless the last look is recent.
+  React.useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && checksDue(checkedAt, Date.now())) runAllChecks();
+    });
+    return () => subscription.remove();
+  }, []);
+
   const loginFunc = async () => {
     Toast.show({
       type: 'info',
@@ -649,6 +730,8 @@ export default Sentry.wrap(function App() {
         }).then(() => console.log('Foreground service started'));
 
         forceUpdate()
+        // The history is loaded first: the scheduled-syncs check reads it.
+        historyReady.then(runAllChecks);
       }
     })
   }, [login])
@@ -806,6 +889,12 @@ export default Sentry.wrap(function App() {
           sentryEnabled={isSentryEnabled}
           dateRangeApplied={useCustomDates}
           dateRangeLabel={`${formatDateToReadable(customStartDate)} – ${formatDateToReadable(customEndDate)}`}
+          history={syncHistory}
+          nextSyncMs={nextSyncMs()}
+          checks={buildChecks({ facts: checkFacts, running: checksRunning, nowMs: Date.now(), intervalMs: taskDelay })}
+          checksRunning={checksRunning}
+          checkedAt={checkedAt}
+          onCheckAgain={runAllChecks}
           onSync={syncNow}
           onChangeApiBase={changeApiBase}
           onChangeSyncHours={text => {
