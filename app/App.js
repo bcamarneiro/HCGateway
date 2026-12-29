@@ -17,7 +17,8 @@ import {requestNotifications} from 'react-native-permissions';
 import * as Sentry from '@sentry/react-native';
 import messaging from '@react-native-firebase/messaging';
 import {Notifications} from 'react-native-notifications';
-import { syncAll, rememberUnreadable, storedSummary } from './syncPages';
+import { syncAll, rememberUnreadable, storedSummary, failureReason } from './syncPages';
+import { addEntry, entryFromSummary, failedEntry, recoverHistory } from './syncHistory';
 import { storedFlag } from './storedFlag';
 import { refreshFailureEndsSession } from './session';
 import DateTimePicker, { DateType, useDefaultStyles } from 'react-native-ui-datepicker';
@@ -114,6 +115,10 @@ const NO_PROGRESS = { read: 0, sent: 0, recordType: null, typeIndex: 0, typeTota
 let progress = NO_PROGRESS;
 // What storedSummary() in syncPages.js builds: counts, reason words and facts per type.
 let lastSyncSummary = null;
+// Past runs, newest first (see syncHistory.js). While a run is going its
+// marker sits in storage; one that is still there at start means the app died
+// in the middle of that run.
+let syncHistory = [];
 const syncListeners = new Set();
 const subscribeToSync = (listener) => {
   syncListeners.add(listener);
@@ -174,6 +179,26 @@ get('lastSyncSummary')
     notifySync();
   }
 })
+
+// Resolves once the stored history is in memory. A sync waits for it, so the
+// marker it writes is never mistaken for one left behind by an earlier run.
+const historyReady = Promise.all([get('syncHistory'), get('syncMarker')])
+.then(async ([stored, marker]) => {
+  const { history, recovered } = recoverHistory(stored, marker);
+  syncHistory = history;
+  notifySync();
+  if (recovered) await setObj('syncHistory', syncHistory);
+  if (marker) await delkey('syncMarker');
+})
+.catch(err => console.log(`Could not load the sync history: ${err.message}`));
+
+// Adds a run that ended, one way or another, and clears its marker.
+const recordRun = async (entry) => {
+  syncHistory = addEntry(syncHistory, entry);
+  notifySync();
+  await setObj('syncHistory', syncHistory);
+  await delkey('syncMarker');
+};
 
 const askForPermissions = async () => {
   const isInitialized = await initialize();
@@ -345,8 +370,22 @@ const sync = async ({ trigger = 'scheduled', customStartTime, customEndTime } = 
   syncing = true;
   progress = NO_PROGRESS;
   notifySync();
+  const startedAt = Date.now();
   try {
-    await runSync({ trigger, customStartTime, customEndTime, startedAt: Date.now() });
+    let entry;
+    try {
+      await historyReady;
+      await setObj('syncMarker', { startedAt, trigger });
+      entry = await runSync({ trigger, customStartTime, customEndTime, startedAt });
+    }
+    catch (err) {
+      // Health Connect would not initialise, or something nobody expected.
+      console.log(`Sync failed: ${err && err.message}`);
+      // The error no longer leaves sync(), so hand it to Sentry here (a no-op while Sentry is off).
+      Sentry.captureException(err);
+      entry = failedEntry({ startedAt, finishedAt: Date.now(), trigger, failure: failureReason(err) });
+    }
+    await recordRun(entry);
   }
   finally {
     syncRunning = false;
@@ -355,11 +394,13 @@ const sync = async ({ trigger = 'scheduled', customStartTime, customEndTime } = 
   }
 }
 
+// Runs one sync and resolves to its history entry. Throws when it cannot go on.
 const runSync = async ({ trigger, customStartTime, customEndTime, startedAt }) => {
-  if (!login) await refreshTokenFunc();
+  const refreshed = login ? null : await refreshTokenFunc();
   if (!login) {
     console.log("Not logged in, skipping this sync.");
-    return;
+    // Offline is not the same as refused: the saved sign-in may still be good.
+    return failedEntry({ startedAt, finishedAt: Date.now(), trigger, failure: refreshed === 'offline' ? 'network' : 'signin' });
   }
   const isInitialized = await initialize();
   console.log("Syncing data...");
@@ -471,6 +512,8 @@ const runSync = async ({ trigger, customStartTime, customEndTime, startedAt }) =
     })
   }
   catch {}
+
+  return entryFromSummary(lastSyncSummary);
 }
 
 const handlePush = async (message) => {

@@ -1,0 +1,139 @@
+// The list of past sync runs the screen shows, and what is decided from it.
+//
+// Pure module: no React Native imports, so it runs under plain Node
+// (`node --test app/syncHistory.test.js`). App.js keeps the list in storage.
+//
+// An entry:
+//   { startedAt, finishedAt, trigger, outcome, from, to, read, sent, reads,
+//     failedReads, notSent: [{ recordType, reason }], skippedRecords, failure }
+// Times are in milliseconds. Like the stored summary, an entry holds counts,
+// record type names and reason words only.
+
+const { REASONS, TRIGGERS } = require('./syncPages');
+
+const MAX_ENTRIES = 30;
+const OUTCOMES = ['ok', 'partial', 'failed', 'interrupted'];
+
+const numberOrNull = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+const countOf = (value) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0);
+const triggerOf = (value) => (TRIGGERS.includes(value) ? value : 'scheduled');
+const reasonOf = (value) => (REASONS.includes(value) ? value : 'other');
+
+const blank = ({ startedAt, finishedAt, trigger, from, to }) => ({
+  startedAt: numberOrNull(startedAt),
+  finishedAt: numberOrNull(finishedAt),
+  trigger: triggerOf(trigger),
+  outcome: 'ok',
+  from: numberOrNull(from),
+  to: numberOrNull(to),
+  read: 0,
+  sent: 0,
+  reads: 0,
+  failedReads: 0,
+  notSent: [],
+  skippedRecords: 0,
+  failure: null,
+});
+
+// The entry for a run that reached its end, from its stored summary (what
+// `storedSummary` in syncPages.js returns). 'partial' when at least one type
+// has a reason. A type the app is not allowed to read has no reason: leaving
+// it alone is what the run was asked to do.
+const entryFromSummary = (summary) => {
+  const results = Array.isArray(summary.results) ? summary.results : [];
+  const notSent = results
+    .filter((result) => result && result.reason)
+    .map((result) => ({ recordType: result.recordType, reason: reasonOf(result.reason) }));
+  return {
+    ...blank(summary),
+    outcome: notSent.length ? 'partial' : 'ok',
+    read: countOf(summary.read),
+    sent: countOf(summary.sent),
+    reads: countOf(summary.reads),
+    failedReads: countOf(summary.failedReads),
+    notSent,
+    skippedRecords: results.reduce((sum, result) => sum + countOf(result && result.skipped), 0),
+  };
+};
+
+// The entry for a run that could not start or that threw. `failure` is a
+// reason word (see `failureReason` in syncPages.js).
+const failedEntry = ({ startedAt, finishedAt, trigger, failure, from, to }) => ({
+  ...blank({ startedAt, finishedAt, trigger, from, to }),
+  outcome: 'failed',
+  failure: reasonOf(failure),
+});
+
+// The entry for a run that started and never reported an end: its marker
+// (`{ startedAt, trigger }`) was still in storage when the app came back.
+// null when the marker is not one.
+const interruptedEntry = (marker) => {
+  if (!marker || typeof marker !== 'object' || numberOrNull(marker.startedAt) === null) return null;
+  return { ...blank({ startedAt: marker.startedAt, trigger: marker.trigger }), outcome: 'interrupted' };
+};
+
+// One entry out of storage, brought into shape; null when it is not an entry.
+const cleanEntry = (entry) => {
+  if (!entry || typeof entry !== 'object' || numberOrNull(entry.startedAt) === null) return null;
+  if (!OUTCOMES.includes(entry.outcome)) return null;
+  return {
+    ...blank(entry),
+    outcome: entry.outcome,
+    read: countOf(entry.read),
+    sent: countOf(entry.sent),
+    reads: countOf(entry.reads),
+    failedReads: countOf(entry.failedReads),
+    notSent: (Array.isArray(entry.notSent) ? entry.notSent : [])
+      .filter((item) => item && typeof item.recordType === 'string' && item.recordType)
+      .map((item) => ({ recordType: item.recordType, reason: reasonOf(item.reason) })),
+    skippedRecords: countOf(entry.skippedRecords),
+    failure: entry.outcome === 'failed' ? reasonOf(entry.failure) : null,
+  };
+};
+
+const newestFirst = (entries) => entries
+  .map((entry, index) => ({ entry, index }))
+  .sort((a, b) => b.entry.startedAt - a.entry.startedAt || a.index - b.index)
+  .map(({ entry }) => entry)
+  .slice(0, MAX_ENTRIES);
+
+// The usable entries out of a stored list, newest first, at most 30.
+const readHistory = (stored) => newestFirst((Array.isArray(stored) ? stored : []).map(cleanEntry).filter(Boolean));
+
+// The history with one more run: newest first, capped at 30.
+const addEntry = (history, entry) => {
+  const clean = cleanEntry(entry);
+  const list = readHistory(history);
+  return clean ? newestFirst([clean, ...list]) : list;
+};
+
+// What the app starts with: the stored history, plus an 'interrupted' entry
+// when a marker was left behind. `recovered` says whether one was added, so
+// the caller knows to save the list and clear the marker.
+const recoverHistory = (stored, marker) => {
+  const history = readHistory(stored);
+  const entry = interruptedEntry(marker);
+  // A marker whose run did make it into the history was only not cleared.
+  if (!entry || history.some((known) => known.startedAt === entry.startedAt)) return { history, recovered: false };
+  return { history: addEntry(history, entry), recovered: true };
+};
+
+const worked = (entry) => entry.outcome === 'ok' || entry.outcome === 'partial';
+
+// The newest run that reached the server at all ('ok' or 'partial'), or null.
+const lastGoodEntry = (history) => readHistory(history).find(worked) || null;
+
+// The newest run with the given trigger, or null.
+const newestWithTrigger = (history, trigger) => readHistory(history).find((entry) => entry.trigger === trigger) || null;
+
+module.exports = {
+  MAX_ENTRIES,
+  entryFromSummary,
+  failedEntry,
+  interruptedEntry,
+  readHistory,
+  addEntry,
+  recoverHistory,
+  lastGoodEntry,
+  newestWithTrigger,
+};
