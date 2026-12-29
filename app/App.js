@@ -910,9 +910,24 @@ export default Sentry.wrap(function App() {
     }
   };
 
-  const logout = () => {
-    delkey('login');
+  const logout = async () => {
     login = null;
+    // Nothing may sync or refresh the token for an account that has left.
+    ReactNativeForegroundService.remove_task('hcgateway_sync');
+    ReactNativeForegroundService.remove_task('refresh_token');
+    // Not awaited: a service that will not stop must not keep the owner signed in.
+    try {
+      Promise.resolve(ReactNativeForegroundService.stop())
+        .catch(err => console.log(`Could not stop the sync service: ${err && err.message}`));
+    }
+    catch (err) {
+      console.log(`Could not stop the sync service: ${err && err.message}`);
+    }
+    // Both tokens go, and they are gone before the screen changes: the effect
+    // that follows would otherwise use the refresh token to sign in again.
+    // The marker goes too, so the next start does not report an interrupted run.
+    // History, summary, server address and settings stay.
+    await Promise.all([delkey('login'), delkey('refreshToken'), delkey('syncMarker')]);
     Toast.show({
       type: 'success',
       text1: "Logged out successfully",
