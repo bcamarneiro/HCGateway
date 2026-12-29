@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View, TextInput, Button, Switch, Modal, TouchableOpacity } from 'react-native';
+import { StyleSheet, Text, View, Modal } from 'react-native';
 import React from 'react';
 import { StatusBar } from 'expo-status-bar';
 import {
@@ -20,6 +20,10 @@ import { syncAll, rememberUnreadable } from './syncPages';
 import { storedFlag } from './storedFlag';
 import { refreshFailureEndsSession } from './session';
 import DateTimePicker, { DateType, useDefaultStyles } from 'react-native-ui-datepicker';
+import HomeScreen from './ui/HomeScreen';
+import LoginScreen from './ui/LoginScreen';
+import { TextButton } from './ui/parts';
+import { colors, fonts, radius } from './ui/theme';
 
 
 const setObj = async (key, value) => { try { const jsonValue = JSON.stringify(value); await AsyncStorage.setItem(key, jsonValue) } catch (e) { console.log(e) } }
@@ -99,6 +103,18 @@ let taskDelay = 7200 * 1000; // 2 hours
 let fullSyncMode = true; // Default to full 30-day sync
 let syncRunning = false; // a sync is one long chain of requests now; never run two at once
 
+// What the screen shows about syncing. sync() runs outside the component (the
+// foreground task calls it too), so the mounted screen subscribes to changes.
+let syncing = false;
+let progress = { read: 0, sent: 0 };
+let lastSyncSummary = null; // { finishedAt, read, sent, results: [{ recordType, sent, error }] }
+const syncListeners = new Set();
+const subscribeToSync = (listener) => {
+  syncListeners.add(listener);
+  return () => { syncListeners.delete(listener); };
+};
+const notifySync = () => { syncListeners.forEach(listener => listener()); };
+
 Toast.show({
   type: 'info',
   text1: "Loading API Base URL...",
@@ -140,6 +156,15 @@ get('lastSync')
 get('fullSyncMode')
 .then(res => {
   fullSyncMode = storedFlag(res, fullSyncMode);
+})
+
+get('lastSyncSummary')
+.then(res => {
+  // A sync that finished while this was loading has the newer summary.
+  if (res && typeof res === 'object' && !lastSyncSummary) {
+    lastSyncSummary = res;
+    notifySync();
+  }
 })
 
 const askForPermissions = async () => {
@@ -295,11 +320,16 @@ const sync = async (customStartTime, customEndTime) => {
     return;
   }
   syncRunning = true;
+  syncing = true;
+  progress = { read: 0, sent: 0 };
+  notifySync();
   try {
     await runSync(customStartTime, customEndTime);
   }
   finally {
     syncRunning = false;
+    syncing = false;
+    notifySync();
   }
 }
 
@@ -364,6 +394,8 @@ const runSync = async (customStartTime, customEndTime) => {
       timeout: 120000
     }),
     onProgress: ({ read, sent }) => {
+      progress = { read, sent };
+      notifySync();
       try {
         ReactNativeForegroundService.update({
           id: 1244,
@@ -383,6 +415,16 @@ const runSync = async (customStartTime, customEndTime) => {
   });
 
   await setObj('unreadableRecords', rememberUnreadable(knownUnreadable, summary.results));
+
+  // Counts only: no record contents and no error messages are kept.
+  lastSyncSummary = {
+    finishedAt: Date.now(),
+    read: summary.read,
+    sent: summary.sent,
+    results: summary.results.map(r => ({ recordType: r.recordType, sent: r.sent, error: !!r.error })),
+  };
+  notifySync();
+  await setObj('lastSyncSummary', lastSyncSummary);
 
   console.log(`Sync finished: ${summary.sent}/${summary.read} records sent, ${summary.reads} read calls (${summary.failedReads} failed)`);
   summary.results.filter(r => r.error).forEach(r => console.log(`Sync error for ${r.recordType}: ${r.error.message}`));
@@ -449,6 +491,8 @@ export default Sentry.wrap(function App() {
   const [useCustomDates, setUseCustomDates] = React.useState(false);
   const [showDatePickerModal, setShowDatePickerModal] = React.useState(false);
   const defaultCalStyles = useDefaultStyles();
+
+  React.useEffect(() => subscribeToSync(forceUpdate), []);
 
   const loginFunc = async () => {
     Toast.show({
@@ -547,286 +591,215 @@ export default Sentry.wrap(function App() {
     return date.toLocaleDateString();
   };
 
+  const changeApiBase = (text) => {
+    apiBase = text;
+    setPlain('apiBase', text);
+  };
+
+  const changeSyncInterval = (text) => {
+    const hours = Number(text);
+    // Clearing the field mid-edit yields Number('') === 0, which
+    // registers a 0ms loop.
+    if (!Number.isFinite(hours) || hours <= 0) return;
+    taskDelay = hours * 60 * 60 * 1000;
+    setPlain('taskDelay', String(taskDelay));
+    ReactNativeForegroundService.update_task(() => sync(), {
+      delay: taskDelay,
+      taskId: 'hcgateway_sync',
+    })
+    Toast.show({
+      type: 'success',
+      text1: `Sync interval updated to ${hours} ${hours === 1 ? 'hour' : 'hours'}`,
+    })
+  };
+
+  // The logged-in and logged-out toggles report to different Sentry projects.
+  const toggleSentryLoggedIn = async (value) => {
+    if (value) {
+      Sentry.init({
+        dsn: 'https://0e831d625e3149f83c56fc44d13003b7@o4508755575701504.ingest.de.sentry.io/4509136718004304',
+        tracesSampleRate: 1.0,
+      });
+      Toast.show({
+        type: 'success',
+        text1: "Sentry enabled",
+      });
+      isSentryEnabled = true;
+      forceUpdate();
+    } else {
+      Sentry.close();
+      Toast.show({
+        type: 'success',
+        text1: "Sentry disabled",
+      });
+      isSentryEnabled = false;
+      forceUpdate();
+    }
+    await setPlain('sentryEnabled', value.toString());
+  };
+
+  const toggleSentryLoggedOut = async (value) => {
+    if (value) {
+      Sentry.init({
+        dsn: 'https://e4a201b96ea602d28e90b5e4bbe67aa6@sentry.shuchir.dev/6',
+      });
+      Toast.show({
+        type: 'success',
+        text1: "Sentry enabled",
+      });
+      isSentryEnabled = true;
+      forceUpdate();
+    } else {
+      Sentry.close();
+      Toast.show({
+        type: 'success',
+        text1: "Sentry disabled",
+      });
+      isSentryEnabled = false;
+      forceUpdate();
+    }
+    await setPlain('sentryEnabled', value.toString());
+  };
+
+  const toggleFullSync = async (value) => {
+    if (!value) {
+      setShowSyncWarning(true);
+    } else {
+      fullSyncMode = value;
+      await setPlain('fullSyncMode', value.toString());
+      Toast.show({
+        type: 'info',
+        text1: "Sync mode updated",
+        text2: "Will sync full 30 days of data"
+      });
+      forceUpdate();
+    }
+  };
+
+  const confirmIncrementalSync = async () => {
+    fullSyncMode = false;
+    await setPlain('fullSyncMode', 'false');
+    setShowSyncWarning(false);
+    Toast.show({
+      type: 'info',
+      text1: "Sync mode updated",
+      text2: "Will only sync data since last sync"
+    });
+    forceUpdate();
+  };
+
+  const syncNow = () => {
+    if (!useCustomDates) {
+      sync();
+    }
+    else if (customStartDate && customEndDate) {
+      sync(formatDateToISOString(customStartDate), formatDateToISOString(customEndDate));
+    }
+  };
+
+  const logout = () => {
+    delkey('login');
+    login = null;
+    Toast.show({
+      type: 'success',
+      text1: "Logged out successfully",
+    })
+    forceUpdate();
+  };
+
+  // The card's "last sync": when the last sync finished, or, before any
+  // summary exists, the stored start of the last sync.
+  const lastSyncMs = lastSyncSummary && Number.isFinite(lastSyncSummary.finishedAt)
+    ? lastSyncSummary.finishedAt
+    : (lastSync ? Date.parse(lastSync) : null);
+
   return (
     <View style={styles.container}>
       {login &&
-        <View>
-          <Text style={{ fontSize: 20, marginVertical: 10 }}>You are currently logged in.</Text>
-          <Text style={{ fontSize: 17, marginVertical: 10 }}>Last Sync: {lastSync}</Text>
+        <HomeScreen
+          syncing={syncing}
+          progress={progress}
+          summary={lastSyncSummary}
+          lastSyncMs={lastSyncMs}
+          taskDelay={taskDelay}
+          apiBase={apiBase}
+          fullSyncMode={fullSyncMode}
+          showSyncWarning={showSyncWarning}
+          sentryEnabled={isSentryEnabled}
+          dateRangeApplied={useCustomDates}
+          dateRangeLabel={`${formatDateToReadable(customStartDate)} – ${formatDateToReadable(customEndDate)}`}
+          onSync={syncNow}
+          onChangeApiBase={changeApiBase}
+          onChangeSyncHours={text => {
+            changeSyncInterval(text);
+            // Nothing else re-renders here, and the screen shows the interval.
+            forceUpdate();
+          }}
+          onToggleFullSync={toggleFullSync}
+          onCancelSyncWarning={() => {
+            setShowSyncWarning(false);
+          }}
+          onConfirmSyncWarning={confirmIncrementalSync}
+          onToggleSentry={toggleSentryLoggedIn}
+          onOpenDateRange={() => setShowDatePickerModal(true)}
+          onLogout={logout}
+        />
+      }
+      {!login &&
+        <LoginScreen
+          apiBase={apiBase}
+          sentryEnabled={isSentryEnabled}
+          onChangeUsername={text => setForm({ ...form, username: text })}
+          onChangePassword={text => setForm({ ...form, password: text })}
+          onChangeApiBase={changeApiBase}
+          onToggleSentry={toggleSentryLoggedOut}
+          onLogin={() => {
+            loginFunc()
+          }}
+        />
+      }
 
-          <Text style={{ marginTop: 10, fontSize: 15 }}>API Base URL:</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="API Base URL"
-            defaultValue={apiBase}
-            onChangeText={text => {
-              apiBase = text;
-              setPlain('apiBase', text);
-            }}
-          />
+      <Modal
+        visible={!!login && showDatePickerModal}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={() => setShowDatePickerModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalTitle}>Select date range</Text>
 
-          <Text style={{ marginTop: 10, fontSize: 15 }}>Sync Interval (in hours):</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Sync Interval"
-            keyboardType='numeric'
-            defaultValue={(taskDelay / (1000 * 60 * 60)).toString()}
-            onChangeText={text => {
-              const hours = Number(text);
-              // Clearing the field mid-edit yields Number('') === 0, which
-              // registers a 0ms loop.
-              if (!Number.isFinite(hours) || hours <= 0) return;
-              taskDelay = hours * 60 * 60 * 1000;
-              setPlain('taskDelay', String(taskDelay));
-              ReactNativeForegroundService.update_task(() => sync(), {
-                delay: taskDelay,
-                taskId: 'hcgateway_sync',
-              })
-              Toast.show({
-                type: 'success',
-                text1: `Sync interval updated to ${hours} ${hours === 1 ? 'hour' : 'hours'}`,
-              })
-            }}
-          />
-
-            <View style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 10 }}>
-            <Text style={{ fontSize: 15 }}>Enable Sentry:</Text>
-            <Switch
-              value={isSentryEnabled}
-              onValueChange={async (value) => {
-              if (value) {
-                Sentry.init({
-                dsn: 'https://0e831d625e3149f83c56fc44d13003b7@o4508755575701504.ingest.de.sentry.io/4509136718004304',
-                tracesSampleRate: 1.0,
-                });
-                Toast.show({
-                type: 'success',
-                text1: "Sentry enabled",
-                });
-                isSentryEnabled = true;
-                forceUpdate();
-              } else {
-                Sentry.close();
-                Toast.show({
-                type: 'success',
-                text1: "Sentry disabled",
-                });
-                isSentryEnabled = false;
-                forceUpdate();
-              }
-              await setPlain('sentryEnabled', value.toString());
+            <DateTimePicker
+              mode="range"
+              maxDate={new Date()}
+              startDate={customStartDate}
+              endDate={customEndDate}
+              onChange={(...dates) => {
+                setUseCustomDates(true);
+                if (dates[0].startDate) setcustomStartDate(dates[0].startDate);
+                if (dates[0].endDate) setcustomEndDate(dates[0].endDate);
               }}
+              styles={defaultCalStyles}
             />
-            </View>
 
-          <View style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 10 }}>
-            <Text style={{ fontSize: 15 }}>Full 30-day sync:</Text>
-            <Switch
-              value={fullSyncMode}
-              onValueChange={async (value) => {
-                if (!value) {
-                  setShowSyncWarning(true);
-                } else {
-                  fullSyncMode = value;
-                  await setPlain('fullSyncMode', value.toString());
-                  Toast.show({
-                    type: 'info',
-                    text1: "Sync mode updated",
-                    text2: "Will sync full 30 days of data"
-                  });
-                  forceUpdate();
-                }
-              }}
-            />
-          </View>
-          
-          {showSyncWarning && (
-            <View style={styles.warningContainer}>
-              <Text style={styles.warningText}>
-                Warning: Incremental sync only syncs data since the last sync. 
-                You may miss data if the app stops abruptly.
-              </Text>
-              <View style={styles.warningButtons}>
-                <Button
-                  title="Cancel"
-                  onPress={() => {
-                    setShowSyncWarning(false);
-                  }}
-                />
-                <Button
-                  title="Continue"
-                  onPress={async () => {
-                    fullSyncMode = false;
-                    await setPlain('fullSyncMode', 'false');
-                    setShowSyncWarning(false);
-                    Toast.show({
-                      type: 'info',
-                      text1: "Sync mode updated",
-                      text2: "Will only sync data since last sync"
-                    });
-                    forceUpdate();
-                  }}
-                />
-              </View>
-            </View>
-          )}
-
-          <View style={{ marginTop: 10, marginBottom: 5 }}>
-            <Text style={{ fontSize: 15, marginBottom: 5 }}>Sync Range:</Text>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Text>
-                {customStartDate ? formatDateToReadable(customStartDate) : 'Not set'} - 
-                {customEndDate ? formatDateToReadable(customEndDate) : 'Not set'}
-              </Text>
-              <Button 
-                title="Select Dates" 
-                onPress={() => setShowDatePickerModal(true)}
+            <View style={styles.modalButtons}>
+              <TextButton
+                label="Cancel"
+                tone="muted"
+                onPress={() => setShowDatePickerModal(false)}
+              />
+              <TextButton
+                label="Apply"
+                tone="ground"
+                onPress={() => {
+                  setUseCustomDates(true);
+                  setShowDatePickerModal(false);
+                }}
               />
             </View>
           </View>
-
-          <Modal
-            visible={showDatePickerModal}
-            transparent={true}
-            animationType="slide"
-            onRequestClose={() => setShowDatePickerModal(false)}
-          >
-            <View style={styles.modalOverlay}>
-              <View style={styles.modalContent}>
-                <Text style={styles.modalTitle}>Select Date Range</Text>
-                
-                <DateTimePicker
-                  mode="range"
-                  maxDate={new Date()}
-                  startDate={customStartDate}
-                  endDate={customEndDate}
-                  onChange={(...dates) => {
-                    setUseCustomDates(true);
-                    if (dates[0].startDate) setcustomStartDate(dates[0].startDate);
-                    if (dates[0].endDate) setcustomEndDate(dates[0].endDate);
-                  }}
-                  styles={defaultCalStyles}
-                />
-                
-                <View style={styles.modalButtons}>
-                  <Button
-                    title="Cancel"
-                    onPress={() => setShowDatePickerModal(false)}
-                    color="darkgrey"
-                  />
-                  <Button
-                    title="Apply"
-                    onPress={() => {
-                      setUseCustomDates(true);
-                      setShowDatePickerModal(false);
-                    }}
-                  />
-                </View>
-              </View>
-            </View>
-          </Modal>
-
-          <View style={{ marginTop: 10, marginBottom: 10 }}>
-            <Button
-              title={useCustomDates ? "Sync Selected Range" : "Sync Now (Default)"}
-              onPress={() => {
-                if (!useCustomDates) {
-                  sync();
-                }
-                else if (customStartDate && customEndDate) {
-                  sync(formatDateToISOString(customStartDate), formatDateToISOString(customEndDate));
-                }
-              }}
-            />
-          </View>
-
-          <View style={{ marginTop: 20 }}>
-            <Button
-              title="Logout"
-              onPress={() => {
-                delkey('login');
-                login = null;
-                Toast.show({
-                  type: 'success',
-                  text1: "Logged out successfully",
-                })
-                forceUpdate();
-              }}
-              color={'darkred'}
-            />
-          </View>
         </View>
-      }
-      {!login &&
-        <View>
-          <Text style={{ 
-            fontSize: 30,
-            fontWeight: 'bold',
-            textAlign: 'center',
-           }}>Login</Text>
-
-           <Text style={{ marginVertical: 10 }}>If you don't have an account, one will be made for you when logging in.</Text>
-
-          <TextInput
-            style={styles.input}
-            placeholder="Username"
-            onChangeText={text => setForm({ ...form, username: text })}
-          />
-          <TextInput
-            style={styles.input}
-            placeholder="Password"
-            secureTextEntry={true}
-            onChangeText={text => setForm({ ...form, password: text })}
-          />
-          <Text style={{ marginVertical: 10 }}>API Base URL:</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="API Base URL"
-            defaultValue={apiBase}
-            onChangeText={text => {
-              apiBase = text;
-              setPlain('apiBase', text);
-            }}
-          />
-
-          <View style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 10 }}>
-            <Text style={{ fontSize: 15 }}>Enable Sentry:</Text>
-            <Switch
-              value={isSentryEnabled}
-              defaultValue={isSentryEnabled}
-              onValueChange={async (value) => {
-                if (value) {
-                  Sentry.init({
-                    dsn: 'https://e4a201b96ea602d28e90b5e4bbe67aa6@sentry.shuchir.dev/6',
-                  });
-                  Toast.show({
-                    type: 'success',
-                    text1: "Sentry enabled",
-                  });
-                  isSentryEnabled = true;
-                  forceUpdate();
-                } else {
-                  Sentry.close();
-                  Toast.show({
-                    type: 'success',
-                    text1: "Sentry disabled",
-                  });
-                  isSentryEnabled = false;
-                  forceUpdate();
-                }
-                await setPlain('sentryEnabled', value.toString());
-              }} 
-            />
-          </View>
-
-          <Button
-            title="Login"
-            onPress={() => {
-              loginFunc()
-            }}
-          />
-        </View>
-      }
+      </Modal>
 
     <StatusBar style="dark" />
     <Toast />
@@ -836,69 +809,38 @@ export default Sentry.wrap(function App() {
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: '#fff',
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: '100%',
-    width: '100%',
-    textAlign: "center",
-    padding: 50
-  },
-
-  input: {
-    height: 50,
-    marginVertical: 7,
-    borderWidth: 1,
-    borderRadius: 4,
-    padding: 10,
-    width: 350,
-    fontSize: 17
-  },
-  
-  warningContainer: {
-    backgroundColor: '#fff3cd',
-    borderColor: '#ffeeba',
-    borderWidth: 1,
-    borderRadius: 5,
-    padding: 10,
-    marginVertical: 10,
-  },
-  
-  warningText: {
-    color: '#856404',
-    marginBottom: 10,
-  },
-  
-  warningButtons: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
+    flex: 1,
+    backgroundColor: colors.paper,
   },
 
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: 'rgba(27, 26, 58, 0.5)',
     justifyContent: 'center',
     alignItems: 'center',
   },
-  
+
   modalContent: {
-    backgroundColor: 'white',
-    borderRadius: 10,
-    padding: 20,
+    backgroundColor: colors.card,
+    borderRadius: radius.group,
+    paddingTop: 20,
+    paddingHorizontal: 20,
+    paddingBottom: 8,
     width: '90%',
     maxHeight: '80%',
   },
-  
+
   modalTitle: {
+    fontFamily: fonts.semiBold,
     fontSize: 18,
-    fontWeight: 'bold',
+    color: colors.ink,
     marginBottom: 15,
     textAlign: 'center',
   },
-  
+
   modalButtons: {
     flexDirection: 'row',
-    justifyContent: 'space-around',
-    marginTop: 15,
+    justifyContent: 'flex-end',
+    marginTop: 8,
   },
 });
