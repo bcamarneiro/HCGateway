@@ -11,6 +11,7 @@ export default function SettingsPanel({
   fullSyncMode,
   showSyncWarning,
   sentryEnabled,
+  stallAlerts,
   dateRangeApplied,
   dateRangeLabel,
   onChangeApiBase,
@@ -19,6 +20,7 @@ export default function SettingsPanel({
   onCancelSyncWarning,
   onConfirmSyncWarning,
   onToggleSentry,
+  onToggleStallAlerts,
   onOpenDateRange,
   onLogout,
 }) {
@@ -76,6 +78,10 @@ export default function SettingsPanel({
           )}
         >
           <Toggle accessibilityLabel="Full 30-day sync" value={fullSyncMode} onValueChange={onToggleFullSync} />
+        </Row>
+
+        <Row wrapLabel label="Alert me when syncing stops">
+          <Toggle accessibilityLabel="Alert me when syncing stops" value={!!stallAlerts} onValueChange={onToggleStallAlerts} />
         </Row>
 
         <Row label="Send crash reports">

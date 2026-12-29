@@ -21,11 +21,12 @@ import * as Sentry from '@sentry/react-native';
 import messaging from '@react-native-firebase/messaging';
 import {Notifications} from 'react-native-notifications';
 import { syncAll, rememberUnreadable, storedSummary, failureReason } from './syncPages';
-import { addEntry, entryFromSummary, failedEntry, recoverHistory } from './syncHistory';
+import { addEntry, entryFromSummary, failedEntry, recoverHistory, shouldAlert, stalledSince } from './syncHistory';
 import { buildChecks, checksDue, runChecks } from './checks';
 import { storedFlag } from './storedFlag';
 import { refreshFailureEndsSession } from './session';
 import DateTimePicker, { DateType, useDefaultStyles } from 'react-native-ui-datepicker';
+import { stallAlertCopy } from './ui/copy';
 import HomeScreen from './ui/HomeScreen';
 import LoginScreen from './ui/LoginScreen';
 import { TextButton } from './ui/parts';
@@ -50,6 +51,14 @@ Notifications.setNotificationChannel({
   enableVibration: true,
   showBadge: true,
   vibrationPattern: [200, 1000, 500, 1000, 500],
+})
+
+// Quieter than push errors: one notice when syncing has stopped for a day.
+Notifications.setNotificationChannel({
+  channelId: 'sync-problems',
+  name: 'Sync problems',
+  importance: 3,
+  description: 'One notice when nothing has reached the server for a day',
 })
 
 let isSentryEnabled = true;
@@ -200,6 +209,41 @@ const historyReady = Promise.all([get('syncHistory'), get('syncMarker')])
   if (marker) await delkey('syncMarker');
 })
 .catch(err => console.log(`Could not load the sync history: ${err.message}`));
+
+// "Alert me when syncing stops" in Settings. On until it is switched off.
+let stallAlerts = true;
+let lastStallAlert = null;
+const alertsReady = Promise.all([get('stallAlerts'), get('lastStallAlert')])
+.then(([enabled, last]) => {
+  stallAlerts = storedFlag(enabled, stallAlerts);
+  const lastMs = Number(last);
+  if (last != null && Number.isFinite(lastMs)) lastStallAlert = lastMs;
+  notifySync();
+})
+.catch(err => console.log(`Could not load the alert setting: ${err.message}`));
+
+// Asked after every run that ends or fails: one notification when nothing
+// has reached the server for too long, and at most one a day.
+const alertIfStalled = async () => {
+  try {
+    await alertsReady;
+    const nowMs = Date.now();
+    if (!shouldAlert({ history: syncHistory, nowMs, intervalMs: taskDelay, lastAlertMs: lastStallAlert, enabled: stallAlerts })) return;
+    const words = stallAlertCopy(stalledSince(syncHistory), nowMs);
+    Notifications.postLocalNotification({
+      title: words.title,
+      body: words.body,
+      silent: false,
+      fireDate: new Date(),
+      android_channel_id: 'sync-problems',
+    });
+    lastStallAlert = nowMs;
+    await setPlain('lastStallAlert', String(nowMs));
+  }
+  catch (err) {
+    console.log(`Could not send the alert: ${err && err.message}`);
+  }
+};
 
 // Adds a run that ended, one way or another, and clears its marker.
 const recordRun = async (entry) => {
@@ -458,6 +502,7 @@ const sync = async ({ trigger = 'scheduled', customStartTime, customEndTime } = 
       entry = failedEntry({ startedAt, finishedAt: Date.now(), trigger, failure: failureReason(err) });
     }
     await recordRun(entry);
+    await alertIfStalled();
   }
   finally {
     syncRunning = false;
@@ -819,6 +864,12 @@ export default Sentry.wrap(function App() {
     await setPlain('sentryEnabled', value.toString());
   };
 
+  const toggleStallAlerts = async (value) => {
+    stallAlerts = !!value;
+    forceUpdate();
+    await setPlain('stallAlerts', String(stallAlerts));
+  };
+
   const toggleFullSync = async (value) => {
     if (!value) {
       setShowSyncWarning(true);
@@ -896,6 +947,8 @@ export default Sentry.wrap(function App() {
           checksRunning={checksRunning}
           checkedAt={checkedAt}
           onCheckAgain={runAllChecks}
+          stallAlerts={stallAlerts}
+          onToggleStallAlerts={toggleStallAlerts}
           onAllowPermissions={() => {
             // The checks read the permissions again once the system screen closes.
             askForPermissions()

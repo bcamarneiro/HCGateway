@@ -134,3 +134,49 @@ test('newestWithTrigger finds the newest scheduled run among others', () => {
   assert.equal(newestWithTrigger(history, 'scheduled').startedAt, T0 + HOUR);
   assert.equal(newestWithTrigger(history, 'range'), null);
 });
+
+const { shouldAlert, stalledSince } = require('./syncHistory');
+const DAY = 24 * HOUR;
+const goodAt = (at) => entryFromSummary(summaryOf([], { startedAt: at - 1000, finishedAt: at }));
+const failedAt = (at) => failedEntry({ startedAt: at, finishedAt: at + 1000, failure: 'network' });
+
+test('shouldAlert: the last run that worked is older than a day', () => {
+  const history = [failedAt(T0 + 25 * HOUR), failedAt(T0 + 12 * HOUR), goodAt(T0)];
+  const base = { history, intervalMs: 2 * HOUR, lastAlertMs: null, enabled: true };
+  assert.equal(shouldAlert({ ...base, nowMs: T0 + 23 * HOUR }), false);
+  assert.equal(shouldAlert({ ...base, nowMs: T0 + DAY }), false);
+  assert.equal(shouldAlert({ ...base, nowMs: T0 + 25 * HOUR }), true);
+});
+
+test('shouldAlert: with a long interval it waits for three of them', () => {
+  const history = [failedAt(T0 + 30 * HOUR), goodAt(T0)];
+  const base = { history, intervalMs: 12 * HOUR, lastAlertMs: null, enabled: true };
+  assert.equal(shouldAlert({ ...base, nowMs: T0 + 30 * HOUR }), false);
+  assert.equal(shouldAlert({ ...base, nowMs: T0 + 37 * HOUR }), true);
+});
+
+test('shouldAlert: no run ever worked, so the oldest run counts', () => {
+  const history = [failedAt(T0 + 26 * HOUR), failedAt(T0 + 2 * HOUR), interruptedEntry({ startedAt: T0 })];
+  const base = { history, intervalMs: 2 * HOUR, lastAlertMs: null, enabled: true };
+  assert.equal(stalledSince(history), T0);
+  assert.equal(shouldAlert({ ...base, nowMs: T0 + 20 * HOUR }), false);
+  assert.equal(shouldAlert({ ...base, nowMs: T0 + 26 * HOUR }), true);
+});
+
+test('shouldAlert: one alert a day at most, none when switched off, none without history', () => {
+  const history = [failedAt(T0 + 3 * DAY), goodAt(T0)];
+  const nowMs = T0 + 3 * DAY;
+  const base = { history, nowMs, intervalMs: 2 * HOUR, enabled: true };
+  assert.equal(shouldAlert({ ...base, lastAlertMs: nowMs - 23 * HOUR }), false);
+  assert.equal(shouldAlert({ ...base, lastAlertMs: nowMs - DAY }), true);
+  assert.equal(shouldAlert({ ...base, lastAlertMs: undefined }), true);
+  assert.equal(shouldAlert({ ...base, lastAlertMs: null, enabled: false }), false);
+  assert.equal(shouldAlert({ ...base, history: [], lastAlertMs: null }), false);
+  assert.equal(shouldAlert({ ...base, history: null, lastAlertMs: null }), false);
+  assert.equal(shouldAlert(), false);
+});
+
+test('shouldAlert: a run that just worked keeps it quiet', () => {
+  const history = [goodAt(T0 + 3 * DAY), failedAt(T0 + 2 * DAY), goodAt(T0)];
+  assert.equal(shouldAlert({ history, nowMs: T0 + 3 * DAY + 1000, intervalMs: 2 * HOUR, lastAlertMs: null, enabled: true }), false);
+});

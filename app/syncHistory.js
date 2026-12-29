@@ -126,8 +126,37 @@ const lastGoodEntry = (history) => readHistory(history).find(worked) || null;
 // The newest run with the given trigger, or null.
 const newestWithTrigger = (history, trigger) => readHistory(history).find((entry) => entry.trigger === trigger) || null;
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const isMs = (value) => typeof value === 'number' && Number.isFinite(value);
+
+// Since when nothing reached the server: the end of the newest run that
+// worked, or, when no run ever worked, the start of the oldest run on record.
+// null with an empty history: nothing has been tried, so nothing has stopped.
+const stalledSince = (history) => {
+  const entries = readHistory(history);
+  const good = lastGoodEntry(entries);
+  if (good) return isMs(good.finishedAt) ? good.finishedAt : good.startedAt;
+  const oldest = entries[entries.length - 1];
+  return oldest && isMs(oldest.startedAt) ? oldest.startedAt : null;
+};
+
+// Whether to tell the owner that syncing stopped: alerts are on, nothing
+// reached the server for 24 hours or three intervals (whichever is longer),
+// and the last alert, if any, is at least 24 hours old.
+const shouldAlert = ({ history, nowMs, intervalMs, lastAlertMs, enabled } = {}) => {
+  if (!enabled || !isMs(nowMs)) return false;
+  const since = stalledSince(history);
+  if (since === null) return false;
+  const limit = Math.max(DAY_MS, isMs(intervalMs) && intervalMs > 0 ? 3 * intervalMs : 0);
+  if (nowMs - since <= limit) return false;
+  if (isMs(lastAlertMs) && nowMs - lastAlertMs < DAY_MS) return false;
+  return true;
+};
+
 module.exports = {
   MAX_ENTRIES,
+  stalledSince,
+  shouldAlert,
   entryFromSummary,
   failedEntry,
   interruptedEntry,

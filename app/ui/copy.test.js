@@ -274,3 +274,14 @@ test('no sentence is glued with dots, dashes or arrows, and none shouts', () => 
     assert.ok(/[.…]$/.test(text), text);
   }
 });
+
+test('stallAlertCopy: says since when, and falls back without a time', () => {
+  const { stallAlertCopy } = require('./copy');
+  const now = new Date(2026, 0, 14, 11, 30).getTime();
+  assert.deepEqual(stallAlertCopy(now - 26 * HOUR, now), {
+    title: 'Nothing reached home since yesterday',
+    body: 'Open the app to see what stopped.',
+  });
+  assert.equal(stallAlertCopy(now - 3 * 24 * HOUR, now).title, 'Nothing reached home since 3 days ago');
+  assert.equal(stallAlertCopy(null, now).title, 'Nothing has reached home');
+});

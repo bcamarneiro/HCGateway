@@ -216,6 +216,16 @@ const checksFooter = ({ running, checkedAt, nowMs } = {}) => {
 };
 
 // The sentence under the card when a check has a problem; null when none has.
+// The one notification sent when syncing has stopped. `sinceMs` is when
+// something last reached the server.
+const stallAlertCopy = (sinceMs, nowMs) => {
+  const since = relativeTime(sinceMs, nowMs);
+  return {
+    title: since ? `Nothing reached home since ${since}` : 'Nothing has reached home',
+    body: 'Open the app to see what stopped.',
+  };
+};
+
 const problemLine = (count) => {
   if (!countOf(count)) return null;
   return count === 1 ? '1 check found a problem.' : `${formatCount(count)} checks found a problem.`;
@@ -237,4 +247,5 @@ module.exports = {
   checksFooter,
   problemLine,
   checksTabLabel,
+  stallAlertCopy,
 };
